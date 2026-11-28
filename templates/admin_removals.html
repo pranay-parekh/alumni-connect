@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}Removal requests - Alumni Connect{% endblock %}
+
+{% block content %}
+<div class="container page">
+  <a class="back-link" href="{{ url_for('admin.dashboard') }}">Back to admin</a>
+  <div class="page-head">
+    <h1>Removal requests</h1>
+    <p>Profiles are hidden as soon as someone asks. <strong>Erase</strong> wipes the personal details and blocks the
+       name from future scrapes. <strong>Decline</strong> shows the profile again. Check that the requester really
+       is the person before you erase.</p>
+  </div>
+
+  {% if rows %}
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>When</th><th>Profile</th><th>Requester</th><th>Details</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+        <tr>
+          <td>{{ (r.created_at|string)[:10] }}</td>
+          <td>
+            {% if r.alumni_id %}{{ r.profile_name }}<br><span class="muted">{{ r.profile_department or '' }}
+              {% if r.profile_source %}· {{ r.profile_source|source_host }}{% endif %}</span>
+            {% else %}<span class="muted">not linked</span>{% endif %}
+          </td>
+          <td>{{ r.requester_name }}<br><span class="muted">{{ r.requester_email }}</span></td>
+          <td>{{ r.details or '' }}</td>
+          <td>{{ r.status|capitalize }}</td>
+          <td>
+            {% if r.status == 'pending' %}
+              <form method="post" action="{{ url_for('privacy.admin_removal_action', rid=r.id) }}" class="request-actions">
+                {{ csrf() }}
+                {% if r.alumni_id %}<button class="btn btn-small btn-danger" name="action" value="erase" type="submit">Erase</button>{% endif %}
+                <button class="btn btn-small btn-quiet" name="action" value="decline" type="submit">Decline</button>
+                <button class="btn btn-small btn-quiet" name="action" value="done" type="submit">Mark handled</button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty"><h2>No removal requests</h2><p>Nobody has asked to be removed.</p></div>
+  {% endif %}
+</div>
+{% endblock %}

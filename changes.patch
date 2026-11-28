@@ -1,5 +1,113 @@
---- a/recommend.py
-+++ b/recommend.py
+diff -ruN a/app.py b/app.py
+--- a/app.py	2026-11-28 08:14:11.896033967 +0000
++++ b/app.py	2026-11-28 08:14:11.923583707 +0000
+@@ -19,6 +19,7 @@
+ 
+ from admin import bp as admin_bp
+ from bootstrap_db import ensure_db
++from privacy import bp as privacy_bp, ensure_privacy_schema
+ from recommend import recommend as recommend_alumni
+ from scrape_alumni import JOBS_SCHEMA
+ 
+@@ -92,6 +93,7 @@
+         for col in ("skills", "interests", "branch"):
+             if col not in have:
+                 conn.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
++        ensure_privacy_schema(conn)   # open_to_mentoring, profile_hidden, removal requests, block-list
+         conn.commit()
+ 
+ 
+@@ -149,6 +151,8 @@
+             flash("Use a password of at least 8 characters.", "error")
+         elif password != request.form.get("confirm_password"):
+             flash("The passwords don't match.", "error")
++        elif not request.form.get("agree_privacy"):
++            flash("Please tick the box to accept the privacy notice.", "error")
+         else:
+             try:
+                 with closing(db()) as conn, conn:
+@@ -187,7 +191,8 @@
+                     flash("Profile created. Add your details below.", "success")
+             elif pid is None:  # step 1: "This is me" (only unclaimed, scraped rows)
+                 cur = conn.execute(
+-                    "UPDATE alumni_profiles SET user_id = ? WHERE id = ? AND user_id IS NULL",
++                    "UPDATE alumni_profiles SET user_id = ?, verified = 0 "   # claimed => back to admin review
++                    "WHERE id = ? AND user_id IS NULL AND COALESCE(verified, 0) >= 0",
+                     (uid, request.form.get("alumni_id")))
+                 flash("Profile linked. Add your details below." if cur.rowcount
+                       else "That profile was already claimed.", "success" if cur.rowcount else "error")
+@@ -225,7 +230,7 @@
+ @search.route("/")
+ def index():
+     q = request.args.get("q", "").strip()
+-    sql, args = "SELECT * FROM alumni WHERE verified = 1", []
++    sql, args = "SELECT * FROM alumni WHERE verified = 1 AND COALESCE(profile_hidden, 0) = 0", []
+     if q:
+         sql += " AND (name LIKE ? OR company LIKE ? OR role LIKE ? OR skills LIKE ?)"
+         args += [f"%{q}%"] * 4
+@@ -253,7 +258,7 @@
+             abort(404)
+         is_own = current_user.is_authenticated and alumnus["user_id"] == int(current_user.id)
+         is_admin = current_user.is_authenticated and current_user.role == "admin"
+-        if alumnus["verified"] != 1 and not (is_own or is_admin):
++        if (alumnus["verified"] != 1 or alumnus["profile_hidden"]) and not (is_own or is_admin):
+             abort(404)
+         existing = None
+         if current_user.is_authenticated and current_user.role == "student":
+@@ -274,9 +279,14 @@
+         abort(403)
+     message = request.form.get("message", "").strip()[:500]
+     with closing(db()) as conn, conn:
+-        person = conn.execute("SELECT name FROM alumni WHERE id = ? AND verified = 1", (alumni_id,)).fetchone()
++        person = conn.execute(
++            "SELECT name, open_to_mentoring FROM alumni WHERE id = ? AND verified = 1 AND COALESCE(profile_hidden, 0) = 0",
++            (alumni_id,)).fetchone()
+         if person is None:
+             abort(404)
++        if person["open_to_mentoring"] == 0:
++            flash(f"{person['name']} isn't accepting new requests right now.", "info")
++            return redirect(url_for("search.profile", alumni_id=alumni_id))
+         dup = conn.execute("SELECT 1 FROM mentorship_requests WHERE student_id = ? AND alumni_id = ?",
+                            (int(current_user.id), alumni_id)).fetchone()
+         if not message:
+@@ -356,7 +366,9 @@
+ 
+     with closing(db()) as conn:
+         me = conn.execute("SELECT skills, interests, branch FROM users WHERE id = ?", (uid,)).fetchone()
+-        approved = conn.execute("SELECT * FROM alumni WHERE verified = 1").fetchall()
++        approved = conn.execute(
++            "SELECT * FROM alumni WHERE verified = 1 AND COALESCE(profile_hidden, 0) = 0 "
++            "AND COALESCE(open_to_mentoring, 1) = 1").fetchall()
+     has_profile = any((me["skills"], me["interests"], me["branch"]))
+     results = recommend_alumni(me, approved) if has_profile else []
+     return render_template("recommend.html", me=me, results=results, has_profile=has_profile)
+@@ -389,7 +401,7 @@
+             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+         return User(row) if row else None
+ 
+-    for bp in (auth, search, connections, recommend_bp, admin_bp):
++    for bp in (auth, search, connections, recommend_bp, admin_bp, privacy_bp):
+         app.register_blueprint(bp)
+     return app
+ 
+diff -ruN a/init_db.py b/init_db.py
+--- a/init_db.py	2026-11-28 08:14:11.903777658 +0000
++++ b/init_db.py	2026-11-28 08:14:11.926510229 +0000
+@@ -3,6 +3,11 @@
+ import random
+ from werkzeug.security import generate_password_hash
+ 
++import os
++if os.path.exists("alumni.db") and "--force" not in sys.argv:
++    sys.exit("alumni.db already exists and this script DROPS the users and alumni_profiles tables. "
++             "Run again with --force if you really want a fresh database.")
++
+ conn = sqlite3.connect("alumni.db")
+ cur = conn.cursor()
+ 
+diff -ruN a/recommend.py b/recommend.py
+--- a/recommend.py	2026-11-28 08:14:11.899574285 +0000
++++ b/recommend.py	2026-11-28 08:14:11.925139349 +0000
 @@ -28,6 +28,14 @@
  }
  STOPWORDS = {"and", "the", "for", "with", "of", "in", "at", "an", "to", "or"}
@@ -24,29 +132,133 @@
      return {(_stem(w) if stem else w) for w in found if w not in STOPWORDS}
  
  
---- a/app.py
-+++ b/app.py
-@@ -187,7 +187,8 @@
-                     flash("Profile created. Add your details below.", "success")
-             elif pid is None:  # step 1: "This is me" (only unclaimed, scraped rows)
-                 cur = conn.execute(
--                    "UPDATE alumni_profiles SET user_id = ? WHERE id = ? AND user_id IS NULL",
-+                    "UPDATE alumni_profiles SET user_id = ?, verified = 0 "   # claimed => back to admin review
-+                    "WHERE id = ? AND user_id IS NULL AND COALESCE(verified, 0) >= 0",
-                     (uid, request.form.get("alumni_id")))
-                 flash("Profile linked. Add your details below." if cur.rowcount
-                       else "That profile was already claimed.", "success" if cur.rowcount else "error")
---- a/init_db.py
-+++ b/init_db.py
-@@ -3,6 +3,11 @@
- import random
- from werkzeug.security import generate_password_hash
- 
-+import os
-+if os.path.exists("alumni.db") and "--force" not in sys.argv:
-+    sys.exit("alumni.db already exists and this script DROPS the users and alumni_profiles tables. "
-+             "Run again with --force if you really want a fresh database.")
+diff -ruN a/scrape_alumni.py b/scrape_alumni.py
+--- a/scrape_alumni.py	2026-11-28 08:14:11.908392171 +0000
++++ b/scrape_alumni.py	2026-11-28 08:14:11.931494566 +0000
+@@ -1058,6 +1058,14 @@
+ # ==============================================================================
+ # Database Storage & JSON/CSV Bulk Import
+ # ==============================================================================
++def _suppressed_names(conn) -> set:
++    """Names of people who asked to be removed (table filled by privacy.py). They are never added again."""
++    try:
++        return {r[0] for r in conn.execute("SELECT name_key FROM suppressed_people")}
++    except sqlite3.OperationalError:          # table not created yet
++        return set()
 +
- conn = sqlite3.connect("alumni.db")
- cur = conn.cursor()
++
+ def save(people: list[dict], source_url: str, db_path: str = DB_PATH) -> int:
+     added = 0
+     with closing(sqlite3.connect(db_path, timeout=30)) as conn:
+@@ -1068,8 +1076,11 @@
+         # Labels like "admin_upload" are shared by every row, so only real links count here.
+         seen_urls = {(_plain_name(r[0]), r[2]) for r in existing_rows if r[2] and str(r[2]).startswith("http")}
+ 
++        suppressed = _suppressed_names(conn)
+         for p in merge_people([], people):       # drops repeats within the same batch
+             plain = _plain_name(p["name"])
++            if plain in suppressed:              # asked to be removed: skip
++                continue
+             match = re.search(r"\d{4}", str(p.get("batch_year") or ""))
+             year = int(match.group()) if match else None
+             row_source = p.get("source_url") or p.get("profile_url") or source_url
+diff -ruN a/templates/admin.html b/templates/admin.html
+--- a/templates/admin.html	2026-11-28 08:14:11.922526421 +0000
++++ b/templates/admin.html	2026-11-28 08:14:11.930480124 +0000
+@@ -9,6 +9,7 @@
+   <div class="page-head">
+     <h1>Admin</h1>
+     <p>Review the alumni we collected, fix mistakes, and approve the ones that look right so students can find them.</p>
++    <p style="margin-top: 10px;"><a class="btn btn-small btn-quiet" href="{{ url_for('privacy.admin_removals') }}">Removal requests{% if pending_removals %} ({{ pending_removals }}){% endif %}</a></p>
+   </div>
+ 
+   {# ---------- numbers ---------- #}
+diff -ruN a/templates/base.html b/templates/base.html
+--- a/templates/base.html	2026-11-28 08:14:11.912162318 +0000
++++ b/templates/base.html	2026-11-28 08:14:11.927621832 +0000
+@@ -8,6 +8,7 @@
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Public+Sans:wght@400;500;600;700&display=swap">
+   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
++  <link rel="stylesheet" href="{{ url_for('static', filename='css/privacy.css') }}">
+   {% block head %}{% endblock %}
+ </head>
+ <body>
+@@ -34,6 +35,10 @@
+             <li><a class="nav-link" href="{{ url_for('auth.claim_profile') }}"
+                    {% if endpoint == 'auth.claim_profile' %}aria-current="page"{% endif %}>My profile</a></li>
+           {% endif %}
++          {% if current_user.role != 'admin' %}
++            <li><a class="nav-link" href="{{ url_for('privacy.settings') }}"
++                   {% if endpoint == 'privacy.settings' %}aria-current="page"{% endif %}>Privacy</a></li>
++          {% endif %}
+           <li class="nav-user">{{ current_user.name }}</li>
+           <li><a class="nav-link" href="{{ url_for('auth.logout') }}">Log out</a></li>
+         {% else %}
+@@ -64,6 +69,13 @@
+     {% block content %}{% endblock %}
+   </main>
+ 
++  <footer class="site-footer">
++    <div class="container">
++      <a href="{{ url_for('privacy.notice') }}">Privacy notice</a>
++      <a href="{{ url_for('privacy.request_removal') }}">Request removal of a profile</a>
++    </div>
++  </footer>
++
+   <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
+   {% block scripts %}{% endblock %}
+ </body>
+diff -ruN a/templates/profile.html b/templates/profile.html
+--- a/templates/profile.html	2026-11-28 08:14:11.915658802 +0000
++++ b/templates/profile.html	2026-11-28 08:14:11.928589688 +0000
+@@ -17,6 +17,9 @@
+         {% if not verified %}
+           <p class="notice">This profile is waiting for admin approval and is not visible in search yet.</p>
+         {% endif %}
++        {% if alumnus.profile_hidden %}
++          <p class="notice">This profile is hidden. Only you and the administrators can see it.</p>
++        {% endif %}
+         <h1>{{ alumnus.name }}</h1>
+         <p class="profile-job">{{ job_line(alumnus) }}</p>
+         <p class="profile-dept">{{ alumnus.department }}</p>
+@@ -38,6 +41,12 @@
+         {% if not alumnus.bio and not alumnus.skills %}
+           <p class="muted">This alumnus hasn't added a bio or skills yet.</p>
+         {% endif %}
++
++        {% if alumnus.source_url and not alumnus.user_id %}
++          <p class="source-note">Compiled from public information on {{ alumnus.source_url|source_host or 'the web' }}.
++            Is this you? <a href="{{ url_for('auth.claim_profile') }}">Claim it</a> or
++            <a href="{{ url_for('privacy.request_removal', alumni_id=alumnus.id) }}">request removal</a>.</p>
++        {% endif %}
+       </div>
+     </article>
+ 
+@@ -72,6 +81,10 @@
+         {% endif %}
+         <a class="btn btn-quiet" href="{{ url_for('connections.my_requests') }}">See all my requests</a>
+ 
++      {% elif alumnus.open_to_mentoring == 0 %}
++        <h2>Not taking requests</h2>
++        <p>{{ alumnus.name.split(' ')[0] }} isn't accepting new mentorship requests right now.</p>
++
+       {% else %}
+         <h2>Send a request</h2>
+         <p>Say who you are and what you'd like help with. Keep it short and specific.</p>
+diff -ruN a/templates/register.html b/templates/register.html
+--- a/templates/register.html	2026-11-28 08:14:11.919131305 +0000
++++ b/templates/register.html	2026-11-28 08:14:11.929531773 +0000
+@@ -58,6 +58,12 @@
+                autocomplete="new-password">
+       </div>
+ 
++      <div class="field">
++        <label class="check-row"><input type="checkbox" name="agree_privacy" value="1" required>
++          <span>I have read the <a href="{{ url_for('privacy.notice') }}" target="_blank" rel="noopener">privacy notice</a>
++            and agree to my details being used as described.</span></label>
++      </div>
++
+       <button class="btn btn-block" type="submit">Create account</button>
+     </form>
  

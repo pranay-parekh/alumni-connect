@@ -9,6 +9,7 @@
   <div class="page-head">
     <h1>Admin</h1>
     <p>Review the alumni we collected, fix mistakes, and approve the ones that look right so students can find them.</p>
+    <p style="margin-top: 10px;"><a class="btn btn-small btn-quiet" href="{{ url_for('privacy.admin_removals') }}">Removal requests{% if pending_removals %} ({{ pending_removals }}){% endif %}</a></p>
   </div>
 
   {# ---------- numbers ---------- #}

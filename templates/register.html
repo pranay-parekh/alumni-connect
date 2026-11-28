@@ -58,6 +58,12 @@
                autocomplete="new-password">
       </div>
 
+      <div class="field">
+        <label class="check-row"><input type="checkbox" name="agree_privacy" value="1" required>
+          <span>I have read the <a href="{{ url_for('privacy.notice') }}" target="_blank" rel="noopener">privacy notice</a>
+            and agree to my details being used as described.</span></label>
+      </div>
+
       <button class="btn btn-block" type="submit">Create account</button>
     </form>
 

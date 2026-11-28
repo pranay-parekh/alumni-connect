@@ -1,0 +1,9 @@
+/* Styles for the privacy pages only. Uses the colour variables from style.css. */
+.site-footer { border-top: 1px solid var(--line); padding: 18px 0 28px; color: var(--muted); font-size: 0.9rem; }
+.site-footer a { color: var(--muted); text-decoration: underline; margin-right: 16px; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; font-weight: 500; }
+.check-row input { margin-top: 5px; flex: none; }
+.danger-zone { border-color: var(--bad); }
+.prose h2 { margin-top: 28px; font-size: 1.25rem; }
+.prose p, .prose li { max-width: 68ch; }
+.source-note { margin-top: 18px; font-size: 0.9rem; color: var(--muted); }

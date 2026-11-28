@@ -19,6 +19,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from admin import bp as admin_bp
 from bootstrap_db import ensure_db
+from privacy import bp as privacy_bp, ensure_privacy_schema
 from recommend import recommend as recommend_alumni
 from scrape_alumni import JOBS_SCHEMA
 
@@ -92,6 +93,7 @@ def ensure_schema():
         for col in ("skills", "interests", "branch"):
             if col not in have:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {col} TEXT")
+        ensure_privacy_schema(conn)   # open_to_mentoring, profile_hidden, removal requests, block-list
         conn.commit()
 
 
@@ -149,6 +151,8 @@ def register():
             flash("Use a password of at least 8 characters.", "error")
         elif password != request.form.get("confirm_password"):
             flash("The passwords don't match.", "error")
+        elif not request.form.get("agree_privacy"):
+            flash("Please tick the box to accept the privacy notice.", "error")
         else:
             try:
                 with closing(db()) as conn, conn:
@@ -226,7 +230,7 @@ search = Blueprint("search", __name__)
 @search.route("/")
 def index():
     q = request.args.get("q", "").strip()
-    sql, args = "SELECT * FROM alumni WHERE verified = 1", []
+    sql, args = "SELECT * FROM alumni WHERE verified = 1 AND COALESCE(profile_hidden, 0) = 0", []
     if q:
         sql += " AND (name LIKE ? OR company LIKE ? OR role LIKE ? OR skills LIKE ?)"
         args += [f"%{q}%"] * 4
@@ -254,7 +258,7 @@ def profile(alumni_id):
             abort(404)
         is_own = current_user.is_authenticated and alumnus["user_id"] == int(current_user.id)
         is_admin = current_user.is_authenticated and current_user.role == "admin"
-        if alumnus["verified"] != 1 and not (is_own or is_admin):
+        if (alumnus["verified"] != 1 or alumnus["profile_hidden"]) and not (is_own or is_admin):
             abort(404)
         existing = None
         if current_user.is_authenticated and current_user.role == "student":
@@ -275,9 +279,14 @@ def send_request(alumni_id):
         abort(403)
     message = request.form.get("message", "").strip()[:500]
     with closing(db()) as conn, conn:
-        person = conn.execute("SELECT name FROM alumni WHERE id = ? AND verified = 1", (alumni_id,)).fetchone()
+        person = conn.execute(
+            "SELECT name, open_to_mentoring FROM alumni WHERE id = ? AND verified = 1 AND COALESCE(profile_hidden, 0) = 0",
+            (alumni_id,)).fetchone()
         if person is None:
             abort(404)
+        if person["open_to_mentoring"] == 0:
+            flash(f"{person['name']} isn't accepting new requests right now.", "info")
+            return redirect(url_for("search.profile", alumni_id=alumni_id))
         dup = conn.execute("SELECT 1 FROM mentorship_requests WHERE student_id = ? AND alumni_id = ?",
                            (int(current_user.id), alumni_id)).fetchone()
         if not message:
@@ -357,7 +366,9 @@ def recommend_page():
 
     with closing(db()) as conn:
         me = conn.execute("SELECT skills, interests, branch FROM users WHERE id = ?", (uid,)).fetchone()
-        approved = conn.execute("SELECT * FROM alumni WHERE verified = 1").fetchall()
+        approved = conn.execute(
+            "SELECT * FROM alumni WHERE verified = 1 AND COALESCE(profile_hidden, 0) = 0 "
+            "AND COALESCE(open_to_mentoring, 1) = 1").fetchall()
     has_profile = any((me["skills"], me["interests"], me["branch"]))
     results = recommend_alumni(me, approved) if has_profile else []
     return render_template("recommend.html", me=me, results=results, has_profile=has_profile)
@@ -390,7 +401,7 @@ def create_app():
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return User(row) if row else None
 
-    for bp in (auth, search, connections, recommend_bp, admin_bp):
+    for bp in (auth, search, connections, recommend_bp, admin_bp, privacy_bp):
         app.register_blueprint(bp)
     return app
 

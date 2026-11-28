@@ -17,6 +17,9 @@
         {% if not verified %}
           <p class="notice">This profile is waiting for admin approval and is not visible in search yet.</p>
         {% endif %}
+        {% if alumnus.profile_hidden %}
+          <p class="notice">This profile is hidden. Only you and the administrators can see it.</p>
+        {% endif %}
         <h1>{{ alumnus.name }}</h1>
         <p class="profile-job">{{ job_line(alumnus) }}</p>
         <p class="profile-dept">{{ alumnus.department }}</p>
@@ -37,6 +40,12 @@
 
         {% if not alumnus.bio and not alumnus.skills %}
           <p class="muted">This alumnus hasn't added a bio or skills yet.</p>
+        {% endif %}
+
+        {% if alumnus.source_url and not alumnus.user_id %}
+          <p class="source-note">Compiled from public information on {{ alumnus.source_url|source_host or 'the web' }}.
+            Is this you? <a href="{{ url_for('auth.claim_profile') }}">Claim it</a> or
+            <a href="{{ url_for('privacy.request_removal', alumni_id=alumnus.id) }}">request removal</a>.</p>
         {% endif %}
       </div>
     </article>
@@ -71,6 +80,10 @@
           <p>{{ alumnus.name.split(' ')[0] }} couldn't take this one on.</p>
         {% endif %}
         <a class="btn btn-quiet" href="{{ url_for('connections.my_requests') }}">See all my requests</a>
+
+      {% elif alumnus.open_to_mentoring == 0 %}
+        <h2>Not taking requests</h2>
+        <p>{{ alumnus.name.split(' ')[0] }} isn't accepting new mentorship requests right now.</p>
 
       {% else %}
         <h2>Send a request</h2>

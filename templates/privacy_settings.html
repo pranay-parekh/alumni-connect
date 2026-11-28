@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}Privacy settings - Alumni Connect{% endblock %}
+
+{% block content %}
+<div class="container container-narrow page">
+  <div class="page-head">
+    <h1>Privacy settings</h1>
+    <p>You decide what other people can see. Read the <a href="{{ url_for('privacy.notice') }}">privacy notice</a>.</p>
+  </div>
+
+  {% if prof %}
+  <section class="panel" aria-labelledby="visibility-title">
+    <h2 id="visibility-title">Your alumni profile</h2>
+    <form method="post" action="{{ url_for('privacy.settings') }}">
+      {{ csrf() }}
+      <div class="field">
+        <label class="check-row">
+          <input type="checkbox" name="open_to_mentoring" value="1" {% if prof.open_to_mentoring %}checked{% endif %}>
+          <span>I am open to mentorship requests<br>
+            <span class="hint">Untick to pause new requests. You stay visible but students can't send you a request,
+              and you won't appear in recommendations.</span></span>
+        </label>
+      </div>
+      <div class="field">
+        <label class="check-row">
+          <input type="checkbox" name="profile_hidden" value="1" {% if prof.profile_hidden %}checked{% endif %}>
+          <span>Hide my profile<br>
+            <span class="hint">Tick to remove yourself from search and recommendations. Nobody but you and
+              the administrators can open your profile.</span></span>
+        </label>
+      </div>
+      <button class="btn" type="submit">Save</button>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="panel" aria-labelledby="export-title">
+    <h2 id="export-title">Download your data</h2>
+    <p class="muted">Everything we keep about you, as a JSON file.</p>
+    <a class="btn btn-quiet" href="{{ url_for('privacy.export_my_data') }}">Download my data</a>
+  </section>
+
+  {% if current_user.role != 'admin' %}
+  <section class="panel danger-zone" aria-labelledby="delete-title">
+    <h2 id="delete-title">Delete my account</h2>
+    <p class="muted">
+      {% if current_user.role == 'alumni' %}This erases your alumni profile and your account.{% else %}This deletes your account and the requests you sent.{% endif %}
+      It cannot be undone.
+    </p>
+    <form method="post" action="{{ url_for('privacy.delete_account') }}">
+      {{ csrf() }}
+      <div class="field">
+        <label for="del-password">Your password</label>
+        <input class="input" type="password" id="del-password" name="password" required autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label class="check-row"><input type="checkbox" name="confirm" value="1" required>
+          <span>I understand this cannot be undone.</span></label>
+      </div>
+      <button class="btn btn-danger" type="submit">Delete my account</button>
+    </form>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

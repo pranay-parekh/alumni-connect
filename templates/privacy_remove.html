@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}Request removal - Alumni Connect{% endblock %}
+
+{% block content %}
+<div class="container container-narrow page">
+  <div class="page-head">
+    <h1>Request removal of a profile</h1>
+    <p>For anyone who is listed here and wants it gone. You don't need an account. The profile is hidden
+       straight away while an administrator reviews your request.</p>
+  </div>
+
+  <form class="auth-card auth-card-wide" method="post" action="{{ url_for('privacy.request_removal') }}">
+    {{ csrf() }}
+    {% if alumni_id %}
+      <input type="hidden" name="alumni_id" value="{{ alumni_id }}">
+      <p class="notice">Profile: {% if target_name %}<strong>{{ target_name }}</strong>{% else %}#{{ alumni_id }}{% endif %}</p>
+    {% endif %}
+    <div class="field">
+      <label for="rn">Your name</label>
+      <input class="input" type="text" id="rn" name="requester_name" required maxlength="120"
+             value="{{ request.form.get('requester_name', '') }}">
+    </div>
+    <div class="field">
+      <label for="re">Your email</label>
+      <input class="input" type="email" id="re" name="requester_email" required maxlength="200"
+             value="{{ request.form.get('requester_email', '') }}">
+      <p class="hint">Only used to contact you about this request.</p>
+    </div>
+    <div class="field">
+      <label for="rd">{% if alumni_id %}Anything we should know? (optional){% else %}Which profile is about you?{% endif %}</label>
+      <textarea class="textarea" id="rd" name="details" maxlength="500" {% if not alumni_id %}required{% endif %}
+                placeholder="{% if alumni_id %}Optional{% else %}Your name as listed, and the link to the page if you have it{% endif %}">{{ request.form.get('details', '') }}</textarea>
+    </div>
+    <button class="btn" type="submit">Send request</button>
+  </form>
+</div>
+{% endblock %}

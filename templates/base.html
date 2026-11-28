@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Public+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/privacy.css') }}">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -33,6 +34,10 @@
                    {% if endpoint.startswith('connections.') %}aria-current="page"{% endif %}>Requests</a></li>
             <li><a class="nav-link" href="{{ url_for('auth.claim_profile') }}"
                    {% if endpoint == 'auth.claim_profile' %}aria-current="page"{% endif %}>My profile</a></li>
+          {% endif %}
+          {% if current_user.role != 'admin' %}
+            <li><a class="nav-link" href="{{ url_for('privacy.settings') }}"
+                   {% if endpoint == 'privacy.settings' %}aria-current="page"{% endif %}>Privacy</a></li>
           {% endif %}
           <li class="nav-user">{{ current_user.name }}</li>
           <li><a class="nav-link" href="{{ url_for('auth.logout') }}">Log out</a></li>
@@ -63,6 +68,13 @@
   <main>
     {% block content %}{% endblock %}
   </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <a href="{{ url_for('privacy.notice') }}">Privacy notice</a>
+      <a href="{{ url_for('privacy.request_removal') }}">Request removal of a profile</a>
+    </div>
+  </footer>
 
   <script src="{{ url_for('static', filename='js/main.js') }}" defer></script>
   {% block scripts %}{% endblock %}

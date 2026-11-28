@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Privacy notice - Alumni Connect{% endblock %}
+
+{% block content %}
+<div class="container container-narrow page prose">
+  <div class="page-head">
+    <h1>Privacy notice</h1>
+    <p>What Alumni Connect keeps about you, why, who can see it, and how to take control.</p>
+  </div>
+
+  <h2>What this site is</h2>
+  <p>Alumni Connect is a final-year university project that helps students find alumni to ask for advice.
+     It is not a commercial service. It was built with the principles of India's Digital Personal Data
+     Protection Act, 2023 in mind (notice, purpose limitation, data minimisation, correction and erasure).
+     It has not had a formal legal review.</p>
+
+  <h2>What we keep</h2>
+  <ul>
+    <li><strong>Accounts:</strong> name, email, a hashed password (we cannot read it) and your role.</li>
+    <li><strong>Students:</strong> the skills, interests and branch you type in for recommendations.</li>
+    <li><strong>Alumni profiles:</strong> name, department, batch year, company, role, skills and a short bio.</li>
+    <li><strong>Mentorship requests:</strong> the message, its status and the date.</li>
+  </ul>
+
+  <h2>Where alumni details come from</h2>
+  <p>Many alumni profiles were compiled by an administrator from <strong>public web pages</strong>: college
+     alumni and department pages, and publicly visible search-result snippets of professional profiles. While
+     this is done, the public page text is sent to Google's Gemini API to pick out names and job details, and a
+     search API (Serper) is used to find the pages. Collected profiles are <strong>hidden from students until
+     an administrator approves them</strong>. Each profile shows which website it came from.</p>
+  <p>If you are listed and did not ask to be: you can claim the profile, hide it, or ask for it to be erased
+     (see below).</p>
+
+  <h2>Who can see what</h2>
+  <ul>
+    <li>Students see approved, non-hidden alumni profiles. They never see an alumnus's email until the
+        alumnus accepts that student's request.</li>
+    <li>Alumni see the name and message of students who contact them.</li>
+    <li>Administrators can see everything above so they can review and moderate.</li>
+  </ul>
+
+  <h2>Your controls</h2>
+  <ul>
+    <li><strong>Hide my profile</strong> and <strong>pause new requests</strong> (alumni):
+        <a href="{{ url_for('privacy.settings') }}">Privacy settings</a>.</li>
+    <li><strong>Download my data</strong> and <strong>delete my account</strong>:
+        <a href="{{ url_for('privacy.settings') }}">Privacy settings</a>.
+        Deleting an alumni account erases the profile and stops the same name being collected again.</li>
+    <li><strong>Remove a profile that is about me</strong> (no account needed):
+        <a href="{{ url_for('privacy.request_removal') }}">request removal</a>. The profile is hidden
+        straight away while an administrator checks the request.</li>
+  </ul>
+
+  <h2>Keeping it safe</h2>
+  <p>Passwords are stored as one-way hashes, forms are protected against cross-site request forgery, and only
+     administrators can reach the review pages. Please report anything that looks wrong.</p>
+
+  <h2>Contact</h2>
+  <p>{% if contact %}Questions or requests: <a href="mailto:{{ contact }}">{{ contact }}</a>.
+     {% else %}Questions or requests: use the removal form above, or contact the project administrator.{% endif %}</p>
+</div>
+{% endblock %}
