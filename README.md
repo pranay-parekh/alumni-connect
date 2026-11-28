@@ -9,7 +9,17 @@ Alumni Connect is a Flask web app that helps students find alumni, explore caree
 - Send mentorship requests and let alumni accept or reject them.
 - Let alumni claim a profile and submit updates for review.
 - Give admins tools to review profiles and manage alumni data.
+- Let alumni hide their profiles or pause new mentorship requests.
+- Provide a privacy notice, personal-data export, account deletion, and a public profile-removal request form.
 - Store users, profiles, and requests in SQLite.
+
+## Privacy controls
+
+The **Privacy** page is available to signed-in users. From there, users can download a JSON export of their account details, profile, and mentorship requests, or delete their account after confirming with their password. Deleting a student account also deletes requests they sent. Deleting an alumnus account removes their account and clears their alumni profile details.
+
+Alumni can hide their profile from search and recommendations, or pause new mentorship requests while keeping their profile visible. Profiles with removal requests pending review are hidden from students; an administrator can erase the profile or decline the request. Anyone can use **Request removal of a profile** in the site footer without an account. Admins review these requests from the admin area.
+
+The privacy notice can show a project contact address when `PRIVACY_CONTACT` is set in the environment. The app does not require this setting.
 
 ## Requirements
 
@@ -58,7 +68,7 @@ Start the app:
 python app.py
 ```
 
-Then open <http://127.0.0.1:5000> in your browser. Use **Create account** to register as a student or alumnus. New alumni profiles need admin approval before appearing in search.
+Then open <http://127.0.0.1:5000> in your browser. Use **Create account** to register as a student or alumnus and accept the privacy notice. New alumni profiles need admin approval before appearing in search.
 
 ## Admin account
 

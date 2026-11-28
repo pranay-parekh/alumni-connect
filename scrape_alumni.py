@@ -1058,6 +1058,14 @@ def xray_search_alumni(
 # ==============================================================================
 # Database Storage & JSON/CSV Bulk Import
 # ==============================================================================
+def _suppressed_names(conn) -> set:
+    """Names of people who asked to be removed (table filled by privacy.py). They are never added again."""
+    try:
+        return {r[0] for r in conn.execute("SELECT name_key FROM suppressed_people")}
+    except sqlite3.OperationalError:          # table not created yet
+        return set()
+
+
 def save(people: list[dict], source_url: str, db_path: str = DB_PATH) -> int:
     added = 0
     with closing(sqlite3.connect(db_path, timeout=30)) as conn:
@@ -1068,8 +1076,11 @@ def save(people: list[dict], source_url: str, db_path: str = DB_PATH) -> int:
         # Labels like "admin_upload" are shared by every row, so only real links count here.
         seen_urls = {(_plain_name(r[0]), r[2]) for r in existing_rows if r[2] and str(r[2]).startswith("http")}
 
+        suppressed = _suppressed_names(conn)
         for p in merge_people([], people):       # drops repeats within the same batch
             plain = _plain_name(p["name"])
+            if plain in suppressed:              # asked to be removed: skip
+                continue
             match = re.search(r"\d{4}", str(p.get("batch_year") or ""))
             year = int(match.group()) if match else None
             row_source = p.get("source_url") or p.get("profile_url") or source_url
