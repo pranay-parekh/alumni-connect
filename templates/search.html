@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import alumnus_card %}
+{% from "_macros.html" import alumnus_card, pager %}
 {% block title %}Find alumni - Alumni Connect{% endblock %}
 
 {% block content %}
@@ -49,8 +49,9 @@
 
   <div class="results-head">
     <h2 aria-live="polite">
-      {% if alumni|length == 1 %}1 alumnus{% else %}{{ alumni|length }} alumni{% endif %}
+      {% if total == 1 %}1 alumnus{% else %}{{ total }} alumni{% endif %}
       {%- if filtered %} found{% endif %}
+      {%- if pages > 1 %} <span class="results-page">&middot; page {{ page }} of {{ pages }}</span>{% endif %}
     </h2>
     {% if filtered %}
       <a href="{{ url_for('search.index') }}">Clear filters</a>
@@ -63,6 +64,7 @@
         {{ alumnus_card(a) }}
       {% endfor %}
     </ul>
+    {{ pager(page, pages, 'search.index', qargs) }}
   {% else %}
     <div class="empty">
       <h2>{% if filtered %}No alumni match those filters{% else %}No verified alumni yet{% endif %}</h2>

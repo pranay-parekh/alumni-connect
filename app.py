@@ -240,14 +240,20 @@ def index():
     if request.args.get("batch_year"):
         sql += " AND batch_year = ?"
         args.append(request.args["batch_year"])
-    sql += " ORDER BY batch_year DESC, name"
+    page = max(request.args.get("page", 1, type=int), 1)
     with closing(db()) as conn:
-        rows = conn.execute(sql, args).fetchall()
+        total = conn.execute("SELECT COUNT(*)" + sql[len("SELECT *"):], args).fetchone()[0]
+        pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
+        page = min(page, pages)
+        rows = conn.execute(sql + " ORDER BY batch_year DESC, name LIMIT ? OFFSET ?",
+                            args + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
         departments = [r[0] for r in conn.execute(
             "SELECT DISTINCT department FROM alumni WHERE verified = 1 AND department IS NOT NULL ORDER BY department")]
         years = [r[0] for r in conn.execute(
             "SELECT DISTINCT batch_year FROM alumni WHERE verified = 1 AND batch_year IS NOT NULL ORDER BY batch_year DESC")]
-    return render_template("search.html", alumni=rows, departments=departments, batch_years=years)
+    qargs = {k: v for k, v in request.args.items() if k != "page"}
+    return render_template("search.html", alumni=rows, departments=departments, batch_years=years,
+                           total=total, page=page, pages=pages, qargs=qargs)
 
 
 @search.route("/alumni/<int:alumni_id>")
@@ -375,6 +381,9 @@ def recommend_page():
 
 
 # ---------------------------------------------------------------- app set-up
+PAGE_SIZE = 24   # alumni cards per page in search
+
+
 def create_app():
     app = Flask(__name__)
     secret = os.getenv("SECRET_KEY")
@@ -387,6 +396,7 @@ def create_app():
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,   # the JSON/CSV import cannot be bigger than 5 MB
     )
     CSRFProtect(app)
+    app.jinja_env.finalize = lambda value: "" if value is None else value   # empty fields show nothing, not "None"
     ensure_db()        # fresh server with no alumni.db? restore the demo DB first
     ensure_schema()
 

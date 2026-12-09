@@ -1,0 +1,76 @@
+/* Layout and alignment fixes only: no colour, font or style changes. Loaded after style.css. */
+
+/* Navbar: the signed-in name was smaller than the links and sat on a different baseline */
+.nav-user { padding: 8px 6px 8px 12px; font-size: inherit; }
+
+/* Admin pages are table-heavy, so they get a wider container than the public pages */
+.container-wide { max-width: 1320px; }
+
+/* A hidden label inside a scrolling table escaped the scroll box and made the whole page scroll sideways */
+.table-wrap { position: relative; }
+
+/* Action buttons may wrap instead of forcing the table wider than its box (the Reject button was cut off) */
+.table .cell-actions { white-space: normal; }
+.table .cell-actions form,
+.table .cell-actions > .btn { margin-top: 2px; margin-bottom: 2px; vertical-align: middle; }
+.table .cell-actions .btn { white-space: nowrap; }
+
+/* Dates must not break in the middle ("2026-11-" / "20") */
+.table td[data-label="Started (UTC)"],
+.table td[data-label="When"] { white-space: nowrap; }
+.cell-result { max-width: 52ch; overflow-wrap: anywhere; }
+
+/* Short profile cards (for example on the claim page) clipped the sideways "Batch 2020" label */
+.profile-card { min-height: 10.5rem; }
+
+/* If a card has no department line, keep the gap before the skills */
+.alum-job + .chips { margin-top: 12px; }
+
+/* File chooser was wider than its panel on phones */
+.scrape-form .input { min-width: 0; max-width: 100%; }
+
+/* Pagination */
+.pager { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 28px; }
+.pager-info { color: var(--muted); font-size: 0.95rem; }
+.results-page, .list-count { color: var(--muted); font-size: 0.95rem; font-weight: 400; }
+.list-count { margin: 0 0 8px; }
+
+@media (min-width: 721px) {
+  .cell-url { min-width: 9rem; }
+}
+
+/* On wide screens keep Edit / Approve / Reject on one row instead of letting the table squeeze them */
+@media (min-width: 1101px) {
+  .table .cell-actions { min-width: 17rem; }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .table .cell-actions { min-width: 11rem; }
+}
+
+/* The admin table needs about 900px. Tighten it on small laptops, and use the stacked layout
+   (already used at 720px) from 900px down so no button is ever hidden off-screen. */
+@media (max-width: 1100px) {
+  .table th, .table td { padding-inline: 8px; }
+  .confidence-bar { width: 44px; }
+}
+@media (max-width: 900px) {
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table tbody tr { padding: 10px 14px; }
+  .table tbody tr + tr { border-top: 1px solid var(--line-strong); }
+  .table tbody tr + tr td { border-top: 0; }
+  .table td { display: flex; justify-content: space-between; gap: 16px; padding: 6px 0; text-align: right; }
+  .table td::before { content: attr(data-label); color: var(--muted); font-size: 0.88rem; text-align: left; }
+  .table .cell-actions { justify-content: flex-end; gap: 8px; padding-top: 10px; }
+  .table .cell-check { width: 100%; text-align: right; }
+}
+
+@media (max-width: 720px) {
+  /* Stacked admin tables: the label column was squeezed until words broke in half */
+  .table td::before { flex: none; white-space: nowrap; }
+  .table td { overflow-wrap: anywhere; }
+}
+
+@media (max-width: 560px) {
+  .profile-card { min-height: 0; }
+}

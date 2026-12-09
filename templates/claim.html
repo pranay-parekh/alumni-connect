@@ -51,7 +51,7 @@
       <div class="field">
         <label for="skills">Skills</label>
         <input class="input" type="text" id="skills" name="skills" maxlength="300"
-               value="{{ request.form.get('skills', alumnus.skills or '') }}">
+               value="{{ request.form.get('skills', (alumnus.skills or '')|replace(' ,', ',')) }}">
         <p class="hint">Separate skills with commas, for example: Python, Data analysis, Public speaking.</p>
       </div>
       <div class="field">

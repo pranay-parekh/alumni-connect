@@ -22,7 +22,7 @@
         {% endif %}
         <h1>{{ alumnus.name }}</h1>
         <p class="profile-job">{{ job_line(alumnus) }}</p>
-        <p class="profile-dept">{{ alumnus.department }}</p>
+        {% if alumnus.department %}<p class="profile-dept">{{ alumnus.department }}</p>{% endif %}
 
         {% if alumnus.bio %}
           <section class="profile-section">
@@ -94,7 +94,7 @@
             <label for="message">Your message</label>
             <textarea class="textarea" id="message" name="message" required maxlength="500"
                       data-counter="message-count"
-                      placeholder="Hi, I'm in my third year of Mechanical. I'm preparing for interviews in product roles and would like your advice."></textarea>
+                      placeholder="Hi, I'm a third-year student interested in this field. Could you share how you got started and what I should focus on?"></textarea>
             <div class="counter" id="message-count" aria-live="off"></div>
           </div>
           <button class="btn" type="submit">Send request</button>

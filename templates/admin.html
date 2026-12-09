@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import csrf, confidence, job_line %}
+{% from "_macros.html" import csrf, confidence, job_line, pager %}
 {% block title %}Admin - Alumni Connect{% endblock %}
 {# While a scrape is running, reload every few seconds so the result shows up by itself #}
 {% block head %}{% if scrape_active %}<meta http-equiv="refresh" content="6">{% endif %}{% endblock %}
 
 {% block content %}
-<div class="container page">
+<div class="container container-wide page">
   <div class="page-head">
     <h1>Admin</h1>
     <p>Review the alumni we collected, fix mistakes, and approve the ones that look right so students can find them.</p>
@@ -26,7 +26,7 @@
   {# ---------- discover by university name ---------- #}
   <section class="panel" aria-labelledby="discover-title">
     <h2 id="discover-title">Discover by university name</h2>
-    <p class="muted">Search the web for alumni without needing a specific directory URL. Works on PythonAnywhere Free tier.</p>
+    <p class="muted">Search the web for alumni without needing a specific directory URL. This needs internet access to Serper, which PythonAnywhere free accounts block. There, run it on your own computer and use the file import below.</p>
     <form method="post" action="{{ url_for('admin.discover') }}">
       {{ csrf() }}
       <div style="display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); align-items: end;">
@@ -110,7 +110,13 @@
                   {% elif j.status == 'failed' %}<span class="pill pill-rejected">Failed</span>
                   {% else %}<span class="pill pill-pending">{{ 'Running' if j.status == 'running' else 'Queued' }}</span>{% endif %}
                 </td>
-                <td data-label="Result">{{ j.message or 'Working...' }}</td>
+                <td class="cell-result" data-label="Result">
+                  {%- set msg = j.message or '' -%}
+                  {%- if 'RESOURCE_EXHAUSTED' in msg or ' 429' in msg %}Gemini quota reached. Wait for it to reset or use another API key.
+                  {%- elif 'Serper search request failed' in msg %}Could not reach Serper from this server. PythonAnywhere free accounts block it: run discovery on your computer and import the file.
+                  {%- elif msg %}<span title="{{ msg }}">{{ msg|truncate(220) }}</span>
+                  {%- else %}Working...{% endif -%}
+                </td>
                 <td data-label="Started (UTC)">{{ j.created_at }}</td>
               </tr>
             {% endfor %}
@@ -139,7 +145,7 @@
     {# One bulk form; the row checkboxes below point at it with form="bulk-form" #}
     <form id="bulk-form" class="bulk-bar" method="post" action="{{ url_for('admin.bulk') }}">
       {{ csrf() }}
-      <input type="hidden" name="view" value="{{ view }}">
+      <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
       <span class="bulk-label">With the ticked profiles:</span>
       {% if view == 'pending' %}
         <button class="btn btn-small" type="submit" name="action" value="approve" data-confirm="Approve every ticked profile?">Approve</button>
@@ -151,16 +157,17 @@
       {% endif %}
     </form>
 
+    {% if pages > 1 %}<p class="list-count">Showing {{ (page - 1) * page_size + 1 }}&ndash;{{ (page - 1) * page_size + rows|length }} of {{ total }}</p>{% endif %}
     <div class="table-wrap">
       <table class="table">
         <thead>
           <tr>
-            <th scope="col" class="cell-check"><input type="checkbox" id="select-all" aria-label="Tick every profile in this list"></th>
+            <th scope="col" class="cell-check"><input type="checkbox" id="select-all" aria-label="Tick every profile on this page"></th>
             <th scope="col">Name</th>
             <th scope="col">Department</th>
             <th scope="col">Batch</th>
             <th scope="col">Job</th>
-            <th scope="col">Match score</th>
+            <th scope="col">Completeness</th>
             <th scope="col">Source</th>
             <th scope="col"><span class="sr-only">Actions</span></th>
           </tr>
@@ -172,10 +179,10 @@
                 <input type="checkbox" name="ids" value="{{ a.id }}" form="bulk-form" aria-label="Tick {{ a.name }}">
               </td>
               <td class="cell-name" data-label="Name">{{ a.name }}</td>
-              <td data-label="Department">{{ a.department }}</td>
-              <td data-label="Batch">{{ a.batch_year }}</td>
+              <td data-label="Department">{{ a.department or '—' }}</td>
+              <td data-label="Batch">{{ a.batch_year or '—' }}</td>
               <td data-label="Job">{{ job_line(a) }}</td>
-              <td data-label="Match score">{{ confidence(a.confidence) }}</td>
+              <td data-label="Completeness">{{ confidence(a.confidence) }}</td>
               <td data-label="Source">
                 {% if a.source_url and a.source_url.startswith(('http://', 'https://')) %}
                   <a href="{{ a.source_url }}" target="_blank" rel="noopener noreferrer">Open page</a>
@@ -189,23 +196,23 @@
                 <a class="btn btn-small btn-quiet" href="{{ url_for('admin.edit', alumni_id=a.id, view=view) }}">Edit</a>
                 {% if view == 'pending' %}
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
                     <button class="btn btn-small" type="submit" name="action" value="approve">Approve</button>
                   </form>
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
                     <button class="btn btn-small btn-danger" type="submit" name="action" value="reject"
                             data-confirm="Reject {{ a.name }}? They will not appear in search.">Reject</button>
                   </form>
                 {% elif view == 'approved' %}
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
                     <button class="btn btn-small btn-danger" type="submit" name="action" value="pending"
                             data-confirm="Unpublish {{ a.name }}? They will leave search and go back to Waiting.">Unpublish</button>
                   </form>
                 {% else %}
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
                     <button class="btn btn-small" type="submit" name="action" value="pending">Move back to Waiting</button>
                   </form>
                 {% endif %}
@@ -215,6 +222,7 @@
         </tbody>
       </table>
     </div>
+    {{ pager(page, pages, 'admin.dashboard', qargs) }}
   {% else %}
     <div class="empty">
       {% if q %}

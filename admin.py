@@ -127,18 +127,32 @@ def dashboard():
     if q:
         sql += " AND (name LIKE ? OR company LIKE ? OR role LIKE ? OR department LIKE ?)"
         args += [f"%{q}%"] * 4
-    sql += " ORDER BY name COLLATE NOCASE"
+    page = max(request.args.get("page", 1, type=int), 1)
 
     with closing(_connect()) as conn:
         _expire_stale_jobs(conn)
-        rows = conn.execute(sql, args).fetchall()
+        total = conn.execute("SELECT COUNT(*)" + sql[len("SELECT *"):], args).fetchone()[0]
+        pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
+        page = min(page, pages)
+        rows = conn.execute(sql + " ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?",
+                            args + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
         stats = _stats(conn)
         raw_jobs = conn.execute("SELECT * FROM scrape_jobs ORDER BY id DESC LIMIT 5").fetchall()
 
     jobs = [_format_job(j) for j in raw_jobs]
     scrape_active = any(j["status"] in ("queued", "running") for j in jobs)
-    return render_template("admin.html", rows=rows, view=view, q=q, stats=stats,
-                           jobs=jobs, scrape_active=scrape_active)
+    qargs = {"view": view, **({"q": q} if q else {})}
+    return render_template("admin.html", rows=rows, view=view, q=q, stats=stats, jobs=jobs,
+                           scrape_active=scrape_active, total=total, page=page, pages=pages,
+                           page_size=PAGE_SIZE, qargs=qargs)
+
+
+PAGE_SIZE = 50   # profiles per page in the review lists
+
+
+def _back(view):
+    """Back to the review list, on the same page the admin was on."""
+    return redirect(url_for("admin.dashboard", view=view, page=request.form.get("page", type=int)))
 
 
 # ------------------------------------------------- approve / reject (one row)
@@ -150,19 +164,19 @@ def verify(alumni_id):
     states = {"approve": APPROVED, "reject": REJECTED, "pending": PENDING}
     if action not in states:
         flash("Choose Approve, Reject or Move back to waiting.", "error")
-        return redirect(url_for("admin.dashboard", view=view))
+        return _back(view)
 
     with closing(_connect()) as conn:
         person = conn.execute("SELECT id, name FROM alumni WHERE id = ?", (alumni_id,)).fetchone()
         if person is None:
             flash("That profile no longer exists.", "error")
-            return redirect(url_for("admin.dashboard", view=view))
+            return _back(view)
         with conn:  # commits on success, rolls back on error
             conn.execute("UPDATE alumni SET verified = ? WHERE id = ?", (states[action], alumni_id))
 
     verb = {"approve": "Approved", "reject": "Rejected", "pending": "Moved back to waiting:"}[action]
     flash(f"{verb} {person['name']}.", "success")
-    return redirect(url_for("admin.dashboard", view=view))
+    return _back(view)
 
 
 # ------------------------------------------------------------ bulk actions
@@ -186,7 +200,7 @@ def bulk():
             conn.execute(f"UPDATE alumni SET verified = ? WHERE id IN ({marks})", [states[action]] + ids)
         verb = {"approve": "Approved", "reject": "Rejected", "pending": "Moved back to waiting:"}[action]
         flash(f"{verb} {count} profile{'s' if count != 1 else ''}.", "success")
-    return redirect(url_for("admin.dashboard", view=view))
+    return _back(view)
 
 
 # ------------------------------------------------------------- edit a profile

@@ -31,9 +31,10 @@
 
 {# The yearbook spine #}
 {% macro spine(batch_year) -%}
-  <div class="spine" role="img" aria-label="Batch of {{ batch_year }}">
+  <div class="spine" role="img" aria-label="{% if batch_year %}Batch of {{ batch_year }}{% else %}Batch year unknown{% endif %}">
     <span class="spine-text" aria-hidden="true">
-      <span class="spine-label">Batch</span><span class="spine-year">{{ batch_year }}</span>
+      {%- if batch_year %}<span class="spine-label">Batch</span><span class="spine-year">{{ batch_year }}</span>
+      {%- else %}<span class="spine-label">Batch unknown</span>{% endif -%}
     </span>
   </div>
 {%- endmacro %}
@@ -45,7 +46,7 @@
       <div class="alum-body">
         <h3 class="alum-name"><a href="{{ url_for('search.profile', alumni_id=a.id) }}">{{ a.name }}</a></h3>
         <p class="alum-job">{{ job_line(a) }}</p>
-        <p class="alum-dept">{{ a.department }}</p>
+        {% if a.department %}<p class="alum-dept">{{ a.department }}</p>{% endif %}
         {{ skill_chips(a.skills, 4) }}
       </div>
     </article>
@@ -69,5 +70,16 @@
     </span>
   {%- else -%}
     <span class="muted">Not scored</span>
+  {%- endif -%}
+{%- endmacro %}
+
+{# Previous / Next links that keep the current filters. `args` = the page's query string without "page". #}
+{% macro pager(page, pages, endpoint, args) -%}
+  {%- if pages > 1 -%}
+    <nav class="pager" aria-label="Pages">
+      {% if page > 1 %}<a class="btn btn-quiet btn-small" rel="prev" href="{{ url_for(endpoint, **dict(args, page=page - 1)) }}">Previous</a>{% endif %}
+      <span class="pager-info">Page {{ page }} of {{ pages }}</span>
+      {% if page < pages %}<a class="btn btn-quiet btn-small" rel="next" href="{{ url_for(endpoint, **dict(args, page=page + 1)) }}">Next</a>{% endif %}
+    </nav>
   {%- endif -%}
 {%- endmacro %}
