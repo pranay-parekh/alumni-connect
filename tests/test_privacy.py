@@ -10,6 +10,7 @@ from werkzeug.security import generate_password_hash
 os.environ.setdefault("SECRET_KEY", "test-secret")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import app as app_module  # noqa: E402
+import rate_limit  # noqa: E402
 import scrape_alumni  # noqa: E402
 from bootstrap_db import EMPTY_SCHEMA  # noqa: E402
 
@@ -35,6 +36,7 @@ def path(tmp_path, monkeypatch):
     conn.close()
     monkeypatch.setattr(app_module, "DB_PATH", p)
     app_module.app.config.update(DATABASE=p, WTF_CSRF_ENABLED=False, TESTING=True)
+    rate_limit.reset_all()
     app_module.ensure_schema()
     return p
 
@@ -171,3 +173,28 @@ def test_removal_form_validates_and_limits_spam(path):
     for _ in range(2):                                                      # same email + profile twice
         c.post("/privacy/remove", data={"alumni_id": "11", "requester_name": "X", "requester_email": "x@example.com"})
     assert q(path, "SELECT COUNT(*) FROM removal_requests")[0][0] == 1
+
+
+def test_login_rate_limits_failed_attempts_and_clears_on_success(path):
+    c = client()
+    for _ in range(app_module.LOGIN_MAX_ATTEMPTS):
+        res = c.post("/login", data={"email": "stu@example.com", "password": "wrong"})
+        assert res.status_code == 200
+    blocked = c.post("/login", data={"email": "stu@example.com", "password": "wrong"})
+    assert blocked.status_code == 429
+    assert b"Too many failed login attempts" in blocked.data
+    rate_limit.reset_all()
+    ok = c.post("/login", data={"email": "stu@example.com", "password": "password123"})
+    assert ok.status_code == 302
+
+
+def test_removal_form_rate_limits_excessive_posts(path):
+    c = client()
+    for i in range(5):
+        res = c.post("/privacy/remove", data={"alumni_id": "11", "requester_name": f"User {i}",
+                                              "requester_email": f"u{i}@example.com"})
+        assert res.status_code in (200, 302)
+    blocked = c.post("/privacy/remove", data={"alumni_id": "11", "requester_name": "Spam",
+                                              "requester_email": "spam@example.com"})
+    assert blocked.status_code == 429
+    assert b"Too many removal requests" in blocked.data

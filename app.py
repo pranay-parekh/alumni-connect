@@ -20,6 +20,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from admin import bp as admin_bp
 from bootstrap_db import ensure_db
 from privacy import bp as privacy_bp, ensure_privacy_schema
+from rate_limit import clear_hits, is_limited, record_hit
 from recommend import recommend as recommend_alumni
 from scrape_alumni import JOBS_SCHEMA
 
@@ -119,13 +120,21 @@ class User(UserMixin):
 auth = Blueprint("auth", __name__)
 
 
+LOGIN_MAX_ATTEMPTS = 10
+LOGIN_WINDOW_SECONDS = 15 * 60
+
+
 @auth.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "POST":
+        if is_limited("login", LOGIN_MAX_ATTEMPTS, LOGIN_WINDOW_SECONDS):
+            flash("Too many failed login attempts. Please wait a few minutes and try again.", "error")
+            return render_template("login.html"), 429
         email = request.form.get("email", "").strip().lower()
         with closing(db()) as conn:
             row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
         if row and check_password_hash(row["password_hash"], request.form.get("password", "")):
+            clear_hits("login")
             login_user(User(row))
             if row["role"] == "admin":
                 home = url_for("admin.dashboard")
@@ -134,6 +143,7 @@ def login():
             else:
                 home = url_for("search.index")
             return redirect(safe_next(request.form.get("next")) or home)
+        record_hit("login", LOGIN_WINDOW_SECONDS)
         flash("That email and password don't match.", "error")
     return render_template("login.html")
 

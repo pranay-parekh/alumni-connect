@@ -51,3 +51,43 @@ def test_recommend_orders_best_first_and_limits_to_top_n():
     people += [alum(name=f"x{i}", skills="Python") for i in range(10)]
     top = recommend(me, people, top_n=3, this_year=2026)
     assert len(top) == 3 and top[0]["alumnus"]["name"] == "strong"
+
+
+def test_sparse_skills_fallback_matches_role_and_bio_at_reduced_credit():
+    me = {"skills": "Python, SQL", "interests": "", "branch": ""}
+    exact = alum(name="Exact", skills="Python, SQL")
+    fallback = alum(name="Fallback", role="Python Developer", bio="Writes SQL pipelines", skills="")
+    s_exact, r_exact, ok1 = score_one(me, exact, this_year=2026)
+    s_fb, r_fb, ok2 = score_one(me, fallback, this_year=2026)
+    assert ok1 and ok2
+    assert s_exact > s_fb > 0
+    assert any("Role/bio mentions skills" in r for r in r_fb)
+
+
+def test_cross_field_interest_match_and_partial_credit():
+    me = {"skills": "", "interests": "machine learning engineer", "branch": ""}
+    split_alum = alum(name="Split", role="Software Engineer", bio="Works on machine learning models")
+    score, reasons, ok = score_one(me, split_alum, this_year=2026)
+    assert ok and score >= 30
+    assert any("Matches your interest" in r for r in reasons)
+
+
+def test_idf_downweights_generic_terms_vs_domain_terms():
+    me = {"skills": "", "interests": "clinical research, data analysis", "branch": ""}
+    # Build a pool where "data" and "analysis" are common, while "clinical" and "research" are rare
+    pool = [alum(name=f"Data{i}", role="Data Analyst", bio="data analysis") for i in range(12)]
+    clinical = alum(name="ClinicalPro", role="Clinical Research Associate", bio="trials")
+    pool.append(clinical)
+    ranked = recommend(me, pool, top_n=5, this_year=2026)
+    assert ranked[0]["alumnus"]["name"] == "ClinicalPro"
+
+
+def test_branch_and_recency_never_outrank_career_role_match():
+    me = {"skills": "Python", "interests": "machine learning", "branch": "CSE"}
+    same_branch_only = alum(name="SameBranch", role="Associate Consultant", company="EY",
+                            department=CSE, batch_year=2025, skills="")
+    role_match_no_dept = alum(name="MLMatch", role="Machine Learning Engineer", company="Acme",
+                              department="", batch_year=2019, skills="")
+    ranked = recommend(me, [same_branch_only, role_match_no_dept], top_n=2, this_year=2026)
+    assert ranked[0]["alumnus"]["name"] == "MLMatch"
+    assert ranked[0]["score"] > ranked[1]["score"]

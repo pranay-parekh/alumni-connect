@@ -28,12 +28,15 @@ from flask_login import current_user, login_required, logout_user
 from werkzeug.security import check_password_hash
 
 from admin import admin_required
+from rate_limit import is_limited, record_hit
 from scrape_alumni import _plain_name   # same name clean-up the scraper uses, so the block-list matches
 
 bp = Blueprint("privacy", __name__, url_prefix="/privacy")
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAX_OPEN_REQUESTS_PER_EMAIL = 5
+REMOVE_MAX_ATTEMPTS = 5
+REMOVE_WINDOW_SECONDS = 15 * 60
 
 # ------------------------------------------------------------------ database
 PRIVACY_TABLES = """
@@ -228,6 +231,12 @@ def request_removal():
             alumni_id = None
 
     if request.method == "POST":
+        if is_limited("privacy_remove", REMOVE_MAX_ATTEMPTS, REMOVE_WINDOW_SECONDS):
+            flash("Too many removal requests from this network. Please wait a few minutes and try again.", "error")
+            shown = (target["name"] if target is not None and target["verified"] == 1 else None)
+            return render_template("privacy_remove.html", alumni_id=alumni_id, target_name=shown,
+                                   has_target=target is not None), 429
+        record_hit("privacy_remove", REMOVE_WINDOW_SECONDS)
         name = request.form.get("requester_name", "").strip()[:120]
         email = request.form.get("requester_email", "").strip().lower()[:200]
         details = request.form.get("details", "").strip()[:500]
