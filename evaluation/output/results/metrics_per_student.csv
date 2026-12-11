@@ -1,0 +1,16 @@
+student_id,method,P@5,nDCG@5,Hit@5,returned_anything
+S01,recommender,0.8,0.754,1.0,1.0
+S01,keyword_search,0.8,0.834,1.0,1.0
+S01,token_overlap,1.0,0.841,1.0,1.0
+S02,recommender,0.6,0.622,1.0,1.0
+S02,keyword_search,0.6,0.525,1.0,1.0
+S02,token_overlap,0.8,0.761,1.0,1.0
+S03,recommender,0.6,0.8,1.0,1.0
+S03,keyword_search,0.8,0.774,1.0,1.0
+S03,token_overlap,0.8,0.823,1.0,1.0
+S04,recommender,1.0,0.905,1.0,1.0
+S04,keyword_search,0.6,0.577,1.0,1.0
+S04,token_overlap,1.0,0.865,1.0,1.0
+S05,recommender,0.8,0.895,1.0,1.0
+S05,keyword_search,1.0,0.834,1.0,1.0
+S05,token_overlap,1.0,0.952,1.0,1.0
