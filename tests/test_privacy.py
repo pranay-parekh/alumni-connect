@@ -189,8 +189,9 @@ def test_login_rate_limits_failed_attempts_and_clears_on_success(path):
 
 
 def test_removal_form_rate_limits_excessive_posts(path):
+    import privacy
     c = client()
-    for i in range(5):
+    for i in range(privacy.REMOVE_MAX_ATTEMPTS):
         res = c.post("/privacy/remove", data={"alumni_id": "11", "requester_name": f"User {i}",
                                               "requester_email": f"u{i}@example.com"})
         assert res.status_code in (200, 302)
@@ -198,3 +199,43 @@ def test_removal_form_rate_limits_excessive_posts(path):
                                               "requester_email": "spam@example.com"})
     assert blocked.status_code == 429
     assert b"Too many removal requests" in blocked.data
+
+
+def test_rate_limit_ignores_spoofed_x_forwarded_for(path):
+    c = client()
+    for i in range(app_module.LOGIN_MAX_ATTEMPTS):
+        res = c.post("/login", data={"email": "stu@example.com", "password": "wrong"},
+                     headers={"X-Forwarded-For": f"10.0.0.{i}"})
+        assert res.status_code == 200
+    blocked = c.post("/login", data={"email": "stu@example.com", "password": "wrong"},
+                     headers={"X-Forwarded-For": "10.0.0.99"})
+    assert blocked.status_code == 429
+
+
+def test_decline_keeps_profile_hidden_while_another_request_is_pending(path):
+    c = client()
+    c.post("/privacy/remove", data={"alumni_id": "11", "requester_name": "A", "requester_email": "a@example.com"})
+    c.post("/privacy/remove", data={"alumni_id": "11", "requester_name": "B", "requester_email": "b@example.com"})
+    rids = [r[0] for r in q(path, "SELECT id FROM removal_requests ORDER BY id")]
+    assert len(rids) == 2
+    assert q(path, "SELECT profile_hidden FROM alumni_profiles WHERE id = 11")[0][0] == 1
+    admin = client(ADMIN)
+    admin.post(f"/privacy/admin/removals/{rids[0]}", data={"action": "decline"})
+    assert q(path, "SELECT profile_hidden FROM alumni_profiles WHERE id = 11")[0][0] == 1
+    admin.post(f"/privacy/admin/removals/{rids[1]}", data={"action": "decline"})
+    assert q(path, "SELECT profile_hidden FROM alumni_profiles WHERE id = 11")[0][0] == 0
+
+
+def test_unapproved_claimant_deleting_account_does_not_erase_scraped_profile(path):
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO users (id, name, email, password_hash, role) VALUES (9, 'Fake', 'fake@example.com', ?, 'alumni')",
+                 (generate_password_hash("password123"),))
+    conn.execute("UPDATE alumni_profiles SET source_url = 'https://example.edu/scraped', user_id = 9, verified = 0 WHERE id = 11")
+    conn.commit()
+    conn.close()
+
+    client(9).post("/privacy/delete-account", data={"password": "password123", "confirm": "1"})
+    row = q(path, "SELECT name, user_id, verified FROM alumni_profiles WHERE id = 11")[0]
+    assert (row["name"], row["user_id"], row["verified"]) == ("Scraped Person", None, 0)
+    assert q(path, "SELECT COUNT(*) FROM suppressed_people WHERE name_key = 'scraped person'")[0][0] == 0
+    assert q(path, "SELECT COUNT(*) FROM users WHERE id = 9")[0][0] == 0

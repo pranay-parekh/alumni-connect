@@ -184,7 +184,12 @@
               <td data-label="Job">{{ job_line(a) }}</td>
               <td data-label="Completeness">{{ confidence(a.confidence) }}</td>
               <td data-label="Source">
-                {% if a.source_url and a.source_url.startswith(('http://', 'https://')) %}
+                {% if a.claimant_email %}
+                  <span class="muted">Claimed by {{ a.claimant_email }}</span>
+                  {% if a.source_url and a.source_url.startswith(('http://', 'https://')) %}
+                    <br><a href="{{ a.source_url }}" target="_blank" rel="noopener noreferrer">Open page</a>
+                  {% endif %}
+                {% elif a.source_url and a.source_url.startswith(('http://', 'https://')) %}
                   <a href="{{ a.source_url }}" target="_blank" rel="noopener noreferrer">Open page</a>
                 {% elif a.source_url %}
                   <span class="muted">{{ a.source_url }}</span>

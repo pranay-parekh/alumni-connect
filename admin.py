@@ -112,7 +112,7 @@ def _format_job(row):
         item["is_web_url"] = False
     else:
         item["label"] = raw
-        item["is_web_url"] = True
+        item["is_web_url"] = raw.startswith(("http://", "https://"))
     return item
 
 
@@ -123,19 +123,22 @@ def dashboard():
     view = _view_from(request.args.get("view"))
     q = request.args.get("q", "").strip()
 
-    sql, args = "SELECT * FROM alumni WHERE COALESCE(verified, 0) = ?", [VIEWS[view]]
+    where, args = "WHERE COALESCE(a.verified, 0) = ?", [VIEWS[view]]
     if q:
-        sql += " AND (name LIKE ? OR company LIKE ? OR role LIKE ? OR department LIKE ?)"
+        where += " AND (a.name LIKE ? OR a.company LIKE ? OR a.role LIKE ? OR a.department LIKE ?)"
         args += [f"%{q}%"] * 4
     page = max(request.args.get("page", 1, type=int), 1)
 
     with closing(_connect()) as conn:
         _expire_stale_jobs(conn)
-        total = conn.execute("SELECT COUNT(*)" + sql[len("SELECT *"):], args).fetchone()[0]
+        total = conn.execute(f"SELECT COUNT(*) FROM alumni a {where}", args).fetchone()[0]
         pages = max((total + PAGE_SIZE - 1) // PAGE_SIZE, 1)
         page = min(page, pages)
-        rows = conn.execute(sql + " ORDER BY name COLLATE NOCASE LIMIT ? OFFSET ?",
-                            args + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
+        rows = conn.execute(
+            f"SELECT a.*, u.email AS claimant_email FROM alumni a "
+            f"LEFT JOIN users u ON u.id = a.user_id {where} "
+            f"ORDER BY a.name COLLATE NOCASE LIMIT ? OFFSET ?",
+            args + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
         stats = _stats(conn)
         raw_jobs = conn.execute("SELECT * FROM scrape_jobs ORDER BY id DESC LIMIT 5").fetchall()
 
@@ -213,7 +216,7 @@ def edit(alumni_id):
     view = _view_from(request.values.get("view"))
     with closing(_connect()) as conn:
         person = conn.execute("SELECT * FROM alumni_profiles WHERE id = ?", (alumni_id,)).fetchone()
-        owner = (conn.execute("SELECT name FROM users WHERE id = ?", (person["user_id"],)).fetchone()
+        owner = (conn.execute("SELECT name, email FROM users WHERE id = ?", (person["user_id"],)).fetchone()
                  if person and person["user_id"] else None)
     if person is None:
         abort(404)
@@ -251,7 +254,7 @@ def edit(alumni_id):
             flash(f"Saved and approved {form['name']}." if approve else f"Saved {form['name']}.", "success")
             return redirect(url_for("admin.dashboard", view="approved" if approve else view))
 
-    return render_template("admin_edit.html", person=person, form=form, view=view)
+    return render_template("admin_edit.html", person=person, form=form, view=view, owner=owner)
 
 
 # --------------------------------- background worker (scrape / discover / xray)

@@ -1,3 +1,13 @@
+Flask
+Flask-Login
+Flask-WTF
+google-genai
+python-dotenv
+pydantic
+playwright
+beautifulsoup4
+requests
+gunicorn
 matplotlib
 numpy
 pytest

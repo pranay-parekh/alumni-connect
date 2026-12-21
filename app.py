@@ -6,6 +6,7 @@ Run:  pip install flask flask-login flask-wtf python-dotenv
 import os
 import sqlite3
 from contextlib import closing
+from datetime import date
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -15,6 +16,7 @@ from flask import (Blueprint, Flask, abort, flash, redirect, render_template,
 from flask_login import (LoginManager, UserMixin, current_user, login_required,
                          login_user, logout_user)
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from admin import bp as admin_bp
@@ -52,6 +54,8 @@ def ensure_schema():
             FOREIGN KEY (student_id) REFERENCES users (id),
             FOREIGN KEY (alumni_id) REFERENCES alumni_profiles (id)
         );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_mentorship_unique
+            ON mentorship_requests (student_id, alumni_id);
         CREATE VIEW IF NOT EXISTS alumni AS
             SELECT p.id, COALESCE(p.name, u.name) AS name, p.department, p.batch_year,
                    p.company, p.job_role AS role, p.skills, p.bio, p.verified,
@@ -98,14 +102,16 @@ def ensure_schema():
         conn.commit()
 
 
-def my_profile_id(user_id):
+def my_profile_id(user_id, approved_only=False):
     with closing(db()) as conn:
-        row = conn.execute("SELECT id FROM alumni_profiles WHERE user_id = ?", (user_id,)).fetchone()
+        sql = "SELECT id FROM alumni_profiles WHERE user_id = ?" + (" AND verified = 1" if approved_only else "")
+        row = conn.execute(sql, (user_id,)).fetchone()
     return row["id"] if row else None
 
 
 def safe_next(target):
-    if target and target.startswith("/") and not target.startswith("//"):
+    if target and target.startswith("/") and not target.startswith("//") \
+            and not any(c in target for c in "\\\t\r\n"):
         return target
     return None
 
@@ -139,7 +145,7 @@ def login():
             if row["role"] == "admin":
                 home = url_for("admin.dashboard")
             elif row["role"] == "alumni":
-                home = url_for("connections.my_requests" if my_profile_id(row["id"]) else "auth.claim_profile")
+                home = url_for("connections.my_requests" if my_profile_id(row["id"], approved_only=True) else "auth.claim_profile")
             else:
                 home = url_for("search.index")
             return redirect(safe_next(request.form.get("next")) or home)
@@ -207,17 +213,24 @@ def claim_profile():
                 flash("Profile linked. Add your details below." if cur.rowcount
                       else "That profile was already claimed.", "success" if cur.rowcount else "error")
             else:            # step 2: fill in details and queue for admin review
+                company = request.form.get("company", "").strip()
+                role = request.form.get("role", "").strip()
+                skills = request.form.get("skills", "").strip()
+                bio = request.form.get("bio", "").strip()
+                department = request.form.get("department", "").strip()
                 year = request.form.get("batch_year", "").strip()
-                conn.execute(
-                    "UPDATE alumni_profiles SET company = ?, job_role = ?, skills = ?, bio = ?, "
-                    "department = ?, batch_year = ?, verified = 0 WHERE id = ?",
-                    (request.form.get("company", "").strip() or None,
-                     request.form.get("role", "").strip() or None,
-                     request.form.get("skills", "").strip() or None,
-                     request.form.get("bio", "").strip() or None,
-                     request.form.get("department", "").strip() or None,
-                     int(year) if year.isdigit() and len(year) == 4 else None, pid))
-                flash("Profile saved. An admin will review it.", "success")
+                if (len(company) > 120 or len(role) > 120 or len(department) > 120
+                        or len(skills) > 300 or len(bio) > 600):
+                    flash("One of the fields is too long.", "error")
+                elif year and not (year.isdigit() and len(year) == 4 and 1950 <= int(year) <= date.today().year + 6):
+                    flash("Batch year should be a 4-digit year like 2022 (or leave it empty).", "error")
+                else:
+                    conn.execute(
+                        "UPDATE alumni_profiles SET company = ?, job_role = ?, skills = ?, bio = ?, "
+                        "department = ?, batch_year = ?, verified = 0 WHERE id = ?",
+                        (company or None, role or None, skills or None, bio or None,
+                         department or None, int(year) if year else None, pid))
+                    flash("Profile saved. An admin will review it.", "success")
         return redirect(url_for("auth.claim_profile"))
 
     with closing(db()) as conn:
@@ -310,9 +323,12 @@ def send_request(alumni_id):
         elif dup:
             flash("You already sent a request to this alumnus.", "error")
         else:
-            conn.execute("INSERT INTO mentorship_requests (student_id, alumni_id, message) VALUES (?, ?, ?)",
-                         (int(current_user.id), alumni_id, message))
-            flash(f"Request sent to {person['name']}.", "success")
+            try:
+                conn.execute("INSERT INTO mentorship_requests (student_id, alumni_id, message) VALUES (?, ?, ?)",
+                             (int(current_user.id), alumni_id, message))
+                flash(f"Request sent to {person['name']}.", "success")
+            except sqlite3.IntegrityError:
+                flash("You already sent a request to this alumnus.", "error")
     return redirect(url_for("search.profile", alumni_id=alumni_id))
 
 
@@ -335,9 +351,9 @@ def my_requests():
         if current_user.role == "student":
             rows = conn.execute(base + "WHERE r.student_id = ? ORDER BY r.id DESC", (int(current_user.id),)).fetchall()
         else:
-            pid = my_profile_id(int(current_user.id))
+            pid = my_profile_id(int(current_user.id), approved_only=True)
             if pid is None:
-                flash("Claim your profile first so students can reach you.", "info")
+                flash("You need an approved profile before you can see requests.", "info")
                 return redirect(url_for("auth.claim_profile"))
             rows = conn.execute(base + "WHERE r.alumni_id = ? ORDER BY r.id DESC", (pid,)).fetchall()
     return render_template("requests.html", requests=rows)
@@ -346,7 +362,7 @@ def my_requests():
 @connections.route("/requests/<int:request_id>/respond", methods=["POST"])
 @login_required
 def respond(request_id):
-    pid = my_profile_id(int(current_user.id)) if current_user.role == "alumni" else None
+    pid = my_profile_id(int(current_user.id), approved_only=True) if current_user.role == "alumni" else None
     action = request.form.get("action")
     with closing(db()) as conn, conn:
         target = conn.execute("SELECT * FROM mentorship_requests WHERE id = ?", (request_id,)).fetchone()
@@ -406,6 +422,8 @@ def create_app():
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,   # the JSON/CSV import cannot be bigger than 5 MB
     )
     CSRFProtect(app)
+    if os.getenv("BEHIND_PROXY"):   # set on Render/PythonAnywhere so each visitor keeps their own IP
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
     app.jinja_env.finalize = lambda value: "" if value is None else value   # empty fields show nothing, not "None"
     ensure_db()        # fresh server with no alumni.db? restore the demo DB first
     ensure_schema()

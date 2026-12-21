@@ -35,8 +35,8 @@ bp = Blueprint("privacy", __name__, url_prefix="/privacy")
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAX_OPEN_REQUESTS_PER_EMAIL = 5
-REMOVE_MAX_ATTEMPTS = 5
-REMOVE_WINDOW_SECONDS = 15 * 60
+REMOVE_MAX_ATTEMPTS = 3
+REMOVE_WINDOW_SECONDS = 60 * 60
 
 # ------------------------------------------------------------------ database
 PRIVACY_TABLES = """
@@ -208,9 +208,17 @@ def delete_account():
             flash("That password isn't right, so nothing was deleted.", "error")
             return redirect(url_for("privacy.settings"))
         with conn:
-            prof = conn.execute("SELECT id FROM alumni_profiles WHERE user_id = ?", (uid,)).fetchone()
+            prof = conn.execute("SELECT id, verified, source_url FROM alumni_profiles WHERE user_id = ?", (uid,)).fetchone()
             if prof:
-                erase_profile(conn, prof["id"])
+                if prof["verified"] == 1:
+                    erase_profile(conn, prof["id"])
+                elif prof["source_url"]:
+                    # Unapproved claimant on a scraped profile: unlink without erasing or block-listing the real person
+                    conn.execute("UPDATE alumni_profiles SET user_id = NULL WHERE id = ?", (prof["id"],))
+                else:
+                    # Unapproved self-created profile: remove it without adding the name to the scraper block-list
+                    conn.execute("DELETE FROM mentorship_requests WHERE alumni_id = ?", (prof["id"],))
+                    conn.execute("DELETE FROM alumni_profiles WHERE id = ?", (prof["id"],))
             conn.execute("DELETE FROM mentorship_requests WHERE student_id = ?", (uid,))
             conn.execute("DELETE FROM users WHERE id = ?", (uid,))
     logout_user()
@@ -232,11 +240,10 @@ def request_removal():
 
     if request.method == "POST":
         if is_limited("privacy_remove", REMOVE_MAX_ATTEMPTS, REMOVE_WINDOW_SECONDS):
-            flash("Too many removal requests from this network. Please wait a few minutes and try again.", "error")
+            flash("Too many removal requests from this network. Please wait a bit and try again.", "error")
             shown = (target["name"] if target is not None and target["verified"] == 1 else None)
             return render_template("privacy_remove.html", alumni_id=alumni_id, target_name=shown,
                                    has_target=target is not None), 429
-        record_hit("privacy_remove", REMOVE_WINDOW_SECONDS)
         name = request.form.get("requester_name", "").strip()[:120]
         email = request.form.get("requester_email", "").strip().lower()[:200]
         details = request.form.get("details", "").strip()[:500]
@@ -264,6 +271,7 @@ def request_removal():
                     conn.execute(
                         "INSERT INTO removal_requests (alumni_id, requester_name, requester_email, details, auto_hidden) "
                         "VALUES (?, ?, ?, ?, ?)", (alumni_id, name, email, details or None, hid))
+                    record_hit("privacy_remove", REMOVE_WINDOW_SECONDS)
                     flash("Request received. " + ("The profile is hidden while an admin reviews it."
                                                    if target is not None else "An admin will review it."), "success")
                     return redirect(url_for("privacy.notice"))
@@ -305,8 +313,15 @@ def admin_removal_action(rid):
                          "WHERE alumni_id = ? AND status = 'pending'", (int(current_user.id), req["alumni_id"]))
         elif action == "decline":
             if req["auto_hidden"] and req["alumni_id"]:
-                conn.execute("UPDATE alumni_profiles SET profile_hidden = 0 WHERE id = ? AND verified <> -1",
-                             (req["alumni_id"],))
+                other = conn.execute(
+                    "SELECT id FROM removal_requests WHERE alumni_id = ? AND status = 'pending' AND id <> ? ORDER BY id LIMIT 1",
+                    (req["alumni_id"], rid)).fetchone()
+                if other:
+                    # Keep the profile hidden until all open requests are reviewed; hand off the flag
+                    conn.execute("UPDATE removal_requests SET auto_hidden = 1 WHERE id = ?", (other["id"],))
+                else:
+                    conn.execute("UPDATE alumni_profiles SET profile_hidden = 0 WHERE id = ? AND verified <> -1",
+                                 (req["alumni_id"],))
             status = "declined"
         elif action == "done":
             status = "handled"

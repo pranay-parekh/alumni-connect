@@ -47,8 +47,10 @@
     <div class="field">
       <span class="label">Where it came from</span>
       <p class="muted edit-source">
-        {% if person.source_url %}<a href="{{ person.source_url }}" target="_blank" rel="noopener noreferrer">{{ person.source_url }}</a>
-        {% else %}Added by the alumnus, not scraped.{% endif %}
+        {% if owner %}Claimed by {{ owner.name }} ({{ owner.email }}){% if person.source_url %} &middot; {% endif %}{% endif %}
+        {% if person.source_url and person.source_url.startswith(('http://', 'https://')) %}<a href="{{ person.source_url }}" target="_blank" rel="noopener noreferrer">{{ person.source_url }}</a>
+        {% elif person.source_url %}{{ person.source_url }}
+        {% elif not owner %}Added by the alumnus, not scraped.{% endif %}
         {% if person.match_confidence is not none %} &middot; match score {{ confidence(person.match_confidence) }}{% endif %}
       </p>
     </div>

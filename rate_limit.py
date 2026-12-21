@@ -14,9 +14,8 @@ _BUCKETS = defaultdict(deque)  # (bucket_name, client_key) -> deque[monotonic_ts
 
 
 def client_ip():
-    """Return the caller's IP, honoring the first entry of X-Forwarded-For behind a proxy."""
-    forwarded = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    return forwarded or request.remote_addr or "unknown"
+    """Return the caller's IP (ProxyFix in app.py sets remote_addr when BEHIND_PROXY is set)."""
+    return request.remote_addr or "unknown"
 
 
 def _prune(dq, now, window_seconds):
