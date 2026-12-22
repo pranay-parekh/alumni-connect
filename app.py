@@ -21,9 +21,9 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from admin import bp as admin_bp
 from bootstrap_db import ensure_db
+from decisions_recommend import recommend_hybrid
 from privacy import bp as privacy_bp, ensure_privacy_schema
 from rate_limit import clear_hits, is_limited, record_hit
-from recommend import recommend as recommend_alumni
 from scrape_alumni import JOBS_SCHEMA
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -402,7 +402,7 @@ def recommend_page():
             "SELECT * FROM alumni WHERE verified = 1 AND COALESCE(profile_hidden, 0) = 0 "
             "AND COALESCE(open_to_mentoring, 1) = 1").fetchall()
     has_profile = any((me["skills"], me["interests"], me["branch"]))
-    results = recommend_alumni(me, approved) if has_profile else []
+    results = recommend_hybrid(me, approved, top_n=5) if has_profile else []
     return render_template("recommend.html", me=me, results=results, has_profile=has_profile)
 
 

@@ -31,6 +31,13 @@
   <p>If you are listed and did not ask to be: you can claim the profile, hide it, or ask for it to be erased
      (see below).</p>
 
+  <h2>How recommendations are scored</h2>
+  <p>When a student asks for recommendations, we send only the student's preferences (skills, interests and
+     branch) and approved, visible, mentoring-open alumni fields (department, batch year, company, role, skills
+     and short bio) to Google's Gemini API (<code>gemini-decision-2</code>) to score and explain matches.
+     Personal names, email addresses, account IDs and source URLs are <strong>not</strong> sent. If the Gemini
+     service is unavailable, Alumni Connect automatically falls back to local scoring on this server.</p>
+
   <h2>Who can see what</h2>
   <ul>
     <li>Students see approved, non-hidden alumni profiles. They never see an alumnus's email until the
