@@ -8,7 +8,7 @@ Metrics (all computed per student, then averaged; k = 5 by default):
   Hit@k    share of students who got at least one useful person in their top-k
   Coverage share of students for whom the method returned anything at all
 Also: inter-labeler agreement (Cohen's kappa), 95% bootstrap confidence intervals, and paired
-differences (recommender minus each baseline).
+differences (proposed method minus each other method).
 
 Unlabeled results count as "not useful". We report how many top-k results were unlabeled so you can see
 if that matters (with the default pooling it should be 0 for k <= depth).
@@ -62,7 +62,11 @@ def student_metrics(ranked, gain, k, ideal_gains):
     g = [gain.get(c, 0.0) for c in top]
     rel = [1 if x >= 1.0 else 0 for x in g]
     idcg = dcg(sorted(ideal_gains, reverse=True)[:k])
+    # MAP: average the precision at each rank that holds a useful person
+    total = min(k, sum(1 for x in ideal_gains if x >= 1.0))
+    ap = sum(sum(rel[:i + 1]) / (i + 1) for i, r in enumerate(rel) if r)
     return {
+        "AP": ap / total if total else float("nan"),
         "P": sum(rel) / k,
         "nDCG": dcg(g) / idcg if idcg > 0 else float("nan"),
         "Hit": 1.0 if any(rel) else 0.0,
@@ -139,7 +143,7 @@ def main():
                 w.writerow([sid, m, round(r["P"], 3), round(r["nDCG"], 3) if not math.isnan(r["nDCG"]) else "",
                             r["Hit"], r["Coverage"]])
 
-    metrics = [("P", f"P@{a.k}"), ("nDCG", f"nDCG@{a.k}"), ("Hit", f"Hit@{a.k}"), ("Coverage", "Coverage")]
+    metrics = [("P", f"P@{a.k}"), ("nDCG", f"nDCG@{a.k}"), ("AP", f"MAP@{a.k}"), ("Hit", f"Hit@{a.k}"), ("Coverage", "Coverage")]
     table = {m: {} for m in C.METHODS}
     for m in C.METHODS:
         for key, _ in metrics:
@@ -181,37 +185,39 @@ def main():
         L.append(f"| {C.METHOD_LABELS[m]} | " + " | ".join(cells) + " |")
     L.append(f"\nUnlabeled share of top-{a.k} results (counted as not useful): " +
              ", ".join(f"{C.METHOD_LABELS[m]} {unl[m] * 100:.0f}%" for m in C.METHODS) + "\n")
-    L.append("## Paired difference: recommender minus baseline (95% bootstrap CI)\n")
+    L.append("## Paired difference: proposed (Gemini) minus baseline (95% bootstrap CI)\n")
     L.append("| Baseline | Metric | Difference | 95% CI | Students |\n|---|---|---|---|---|")
-    for base in ("keyword_search", "token_overlap"):
-        for key, name in metrics[:3]:
-            d, lo, hi, n_ = paired_ci([per["recommender"][s][key] for s in sids], [per[base][s][key] for s in sids])
+    for base in C.METHODS[:-1]:
+        for key, name in metrics[:4]:
+            d, lo, hi, n_ = paired_ci([per["gemini"][s][key] for s in sids], [per[base][s][key] for s in sids])
             verdict = "" if math.isnan(d) else (" (CI above 0)" if lo > 0 else " (CI below 0)" if hi < 0 else " (CI includes 0)")
             L.append(f"| {C.METHOD_LABELS[base]} | {name} | {d:+.2f} | [{lo:+.2f}, {hi:+.2f}]{verdict} | {n_} |")
     L.append("\n## Limitations to state in your report\n")
     L.append("- Small test set and small, mixed-source alumni pool; the CIs show how uncertain the numbers are.")
     L.append("- Relevance is judged by your three team members, not by real students/alumni.")
-    L.append("- Only the top candidates from the three methods were labeled (pooling); anything outside the pool counts as not useful.")
+    L.append("- Only the top candidates from the compared methods were labeled (pooling); anything outside the pool counts as not useful.")
     with open(os.path.join(a.out, "summary.md"), "w") as f:
         f.write("\n".join(L) + "\n")
 
     # ---- charts
-    colors = {"recommender": "#1b6ca8", "keyword_search": "#d98324", "token_overlap": "#7a7a7a"}
+    colors = {"recommender": "#1b6ca8", "keyword_search": "#d98324", "token_overlap": "#7a7a7a",
+              "tfidf": "#3a8f5c", "hybrid": "#8b5aa8",
+              "gemini": "#c0504d"}
     fig, ax = plt.subplots(figsize=(8, 4.6))
-    width = 0.26
+    width = 0.13
     for i, m in enumerate(C.METHODS):
-        means = [table[m][k][0] for k, _ in metrics[:3]]
-        lo = [table[m][k][0] - table[m][k][1] for k, _ in metrics[:3]]
-        hi = [table[m][k][2] - table[m][k][0] for k, _ in metrics[:3]]
-        ax.bar([x + (i - 1) * width for x in range(3)], means, width, yerr=[lo, hi], capsize=3,
+        means = [table[m][k][0] for k, _ in metrics[:4]]
+        lo = [table[m][k][0] - table[m][k][1] for k, _ in metrics[:4]]
+        hi = [table[m][k][2] - table[m][k][0] for k, _ in metrics[:4]]
+        ax.bar([x + (i - 2.5) * width for x in range(4)], means, width, yerr=[lo, hi], capsize=3,
                color=colors[m], label=C.METHOD_LABELS[m])
-    ax.set_xticks(range(3))
-    ax.set_xticklabels([n for _, n in metrics[:3]])
+    ax.set_xticks(range(4))
+    ax.set_xticklabels([n for _, n in metrics[:4]])
     ax.set_ylim(0, 1.25)
     ax.set_yticks([0, 0.25, 0.5, 0.75, 1.0])
     ax.set_ylabel("score (higher is better)")
     ax.set_title(f"Recommender vs baselines (n = {len(sids)} students, 95% CI)")
-    ax.legend(loc="upper center", ncol=3, fontsize=8, frameon=False)
+    ax.legend(loc="upper center", ncol=2, fontsize=8, frameon=False)
     fig.tight_layout()
     fig.savefig(os.path.join(a.out, "chart_metrics.png"), dpi=200)
     plt.close(fig)

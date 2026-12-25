@@ -1,0 +1,21 @@
+student_id,name,branch,skills,interests,notes
+T01,Student T01,CSE,"Java, Spring Boot, SQL","backend developer, software engineer",Draft constructed profile
+T02,Student T02,CSE,"Python, Deep Learning, NLP","AI engineer, data scientist",Draft constructed profile
+T03,Student T03,CSE,"Networking, Linux, Cybersecurity",security analyst,Draft constructed profile
+T04,Student T04,CSE,"AWS, Docker, Linux","cloud engineer, DevOps engineer",Draft constructed profile
+T05,Student T05,CSE,"Figma, HTML, CSS","UI UX designer, frontend developer",Draft constructed profile
+T06,Student T06,ISE,"Java, Testing, SQL","quality analyst, test engineer",Draft constructed profile
+T07,Student T07,Information Technology,"PHP, MySQL, JavaScript",web developer,Draft constructed profile
+T08,Student T08,ECE,"Embedded Systems, C, Microcontrollers",embedded engineer,Draft constructed profile
+T09,Student T09,ECE,"VLSI, Verilog",VLSI design engineer,Draft constructed profile
+T10,Student T10,EEE,"Power Systems, MATLAB",electrical engineer,Draft constructed profile
+T11,Student T11,Mechanical,"AutoCAD, SolidWorks","design engineer, production engineer",Draft constructed profile
+T12,Student T12,Civil,"AutoCAD, Surveying, Estimation",site engineer,Draft constructed profile
+T13,Student T13,Commerce,"Accounting, Tally, Excel","accountant, financial analyst",Draft constructed profile
+T14,Student T14,Management,"Recruitment, Communication",human resources executive,Draft constructed profile
+T15,Student T15,Management,"Digital Marketing, SEO",marketing executive,Draft constructed profile
+T16,Student T16,Hotel Management,"Food Production, Customer Service","hotel manager, chef",Draft constructed profile
+T17,Student T17,Pharmaceutics,"Formulation, Quality Control","research scientist, quality control",Draft constructed profile
+T18,Student T18,Mathematics,"Statistics, Python, Excel","data analyst, teacher",Draft constructed profile
+T19,Student T19,Physics,"Research, MATLAB","research fellow, lecturer",Draft constructed profile
+T20,Student T20,Law,"Legal Research, Drafting",legal associate,Draft constructed profile

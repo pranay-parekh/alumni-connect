@@ -17,14 +17,18 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
 from recommend import recommend  # noqa: E402  (your real recommender)
+from baselines import rank_tfidf, rank_hybrid, rank_gemini  # noqa: E402  (base papers)
 
 DEFAULT_DB = os.path.join(ROOT, "alumni.db")
 OUT_DIR = os.path.join(HERE, "output")
-METHODS = ["recommender", "keyword_search", "token_overlap"]
+METHODS = ["recommender", "keyword_search", "token_overlap", "tfidf", "hybrid", "gemini"]
 METHOD_LABELS = {
     "recommender": "Weighted recommender",
     "keyword_search": "Keyword search (app today)",
     "token_overlap": "Token-overlap baseline",
+    "tfidf": "TF-IDF (base paper 1)",
+    "hybrid": "TF-IDF + BERT (base paper 2)",
+    "gemini": "Two-stage with Gemini (proposed)",
 }
 STOP = {"and", "the", "for", "with", "of", "in", "at", "an", "to", "or", "a"}
 
@@ -120,4 +124,5 @@ def rank_overlap(student, pool, top_n=20):
     return [i for _, i in scored[:top_n]]
 
 
-RANKERS = {"recommender": rank_recommender, "keyword_search": rank_keyword, "token_overlap": rank_overlap}
+RANKERS = {"recommender": rank_recommender, "keyword_search": rank_keyword, "token_overlap": rank_overlap,
+           "tfidf": rank_tfidf, "hybrid": rank_hybrid, "gemini": rank_gemini}
