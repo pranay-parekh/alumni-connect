@@ -26,7 +26,7 @@
   {# ---------- discover by university name ---------- #}
   <section class="panel" aria-labelledby="discover-title">
     <h2 id="discover-title">Discover by university name</h2>
-    <p class="muted">Search the web for alumni without needing a specific directory URL. This needs internet access to Serper, which PythonAnywhere free accounts block. There, run it on your own computer and use the file import below.</p>
+    <p class="muted">Search for working alumni by university name using LinkedIn X-Ray via Serper. When GitHub Actions is configured, jobs run remotely in the background and results appear under <strong>Waiting</strong> automatically. You can also import a <code>.json</code> or <code>.csv</code> batch below.</p>
     <form method="post" action="{{ url_for('admin.discover') }}">
       {{ csrf() }}
       <div style="display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); align-items: end;">
@@ -108,7 +108,13 @@
                 <td data-label="Status">
                   {% if j.status == 'done' %}<span class="pill pill-accepted">Done</span>
                   {% elif j.status == 'failed' %}<span class="pill pill-rejected">Failed</span>
-                  {% else %}<span class="pill pill-pending">{{ 'Running' if j.status == 'running' else 'Queued' }}</span>{% endif %}
+                  {% else %}
+                    <span class="pill pill-pending">{{ 'Running' if j.status == 'running' else 'Queued' }}</span>
+                    <form method="post" action="{{ url_for('admin.cancel_job', job_id=j.id) }}" style="display: inline; margin-left: 6px;">
+                      {{ csrf() }}
+                      <button class="btn btn-small btn-danger" type="submit" data-confirm="Mark this job as failed so you can start a new one?">Cancel</button>
+                    </form>
+                  {% endif %}
                 </td>
                 <td class="cell-result" data-label="Result">
                   {%- set msg = j.message or '' -%}
@@ -133,19 +139,37 @@
     <a class="tab" href="{{ url_for('admin.dashboard', view='rejected') }}" {% if view == 'rejected' %}aria-current="page"{% endif %}>Rejected <span class="tab-count">{{ stats.rejected }}</span></a>
   </nav>
 
-  <form class="admin-search" method="get" action="{{ url_for('admin.dashboard') }}">
+  <form class="admin-search" method="get" action="{{ url_for('admin.dashboard') }}" style="flex-wrap: wrap;">
     <input type="hidden" name="view" value="{{ view }}">
     <label class="sr-only" for="admin-q">Search this list</label>
     <input class="input" type="search" id="admin-q" name="q" value="{{ q }}" placeholder="Search name, company, role or department">
+    <label class="sr-only" for="admin-filter">Filter profiles</label>
+    <select class="select" id="admin-filter" name="filter" onchange="this.form.submit()" style="width: auto;">
+      <option value="all" {% if source_filter == 'all' %}selected{% endif %}>Filter: All profiles</option>
+      <option value="claimed" {% if source_filter == 'claimed' %}selected{% endif %}>Filter: Claimed by alumni</option>
+      <option value="linkedin" {% if source_filter == 'linkedin' %}selected{% endif %}>Filter: LinkedIn X-Ray</option>
+      <option value="uploaded" {% if source_filter == 'uploaded' %}selected{% endif %}>Filter: Uploaded JSON/CSV</option>
+      <option value="missing_dept" {% if source_filter == 'missing_dept' %}selected{% endif %}>Filter: Missing department</option>
+      <option value="missing_year" {% if source_filter == 'missing_year' %}selected{% endif %}>Filter: Missing batch year</option>
+    </select>
+    <label class="sr-only" for="admin-sort">Sort by</label>
+    <select class="select" id="admin-sort" name="sort" onchange="this.form.submit()" style="width: auto;">
+      <option value="name" {% if sort == 'name' %}selected{% endif %}>Sort: Name (A–Z)</option>
+      <option value="newest" {% if sort == 'newest' %}selected{% endif %}>Sort: Newest first</option>
+      <option value="completeness_desc" {% if sort == 'completeness_desc' %}selected{% endif %}>Sort: Completeness (High → Low)</option>
+      <option value="completeness_asc" {% if sort == 'completeness_asc' %}selected{% endif %}>Sort: Completeness (Low → High)</option>
+      <option value="batch_desc" {% if sort == 'batch_desc' %}selected{% endif %}>Sort: Batch year (Newest)</option>
+      <option value="batch_asc" {% if sort == 'batch_asc' %}selected{% endif %}>Sort: Batch year (Oldest)</option>
+    </select>
     <button class="btn btn-quiet" type="submit">Search</button>
-    {% if q %}<a class="btn btn-quiet" href="{{ url_for('admin.dashboard', view=view) }}">Clear</a>{% endif %}
+    {% if q or sort != 'name' or source_filter != 'all' %}<a class="btn btn-quiet" href="{{ url_for('admin.dashboard', view=view) }}">Clear</a>{% endif %}
   </form>
 
   {% if rows %}
     {# One bulk form; the row checkboxes below point at it with form="bulk-form" #}
     <form id="bulk-form" class="bulk-bar" method="post" action="{{ url_for('admin.bulk') }}">
       {{ csrf() }}
-      <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
+      <input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}"><input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="filter" value="{{ source_filter }}">
       <span class="bulk-label">With the ticked profiles:</span>
       {% if view == 'pending' %}
         <button class="btn btn-small" type="submit" name="action" value="approve" data-confirm="Approve every ticked profile?">Approve</button>
@@ -165,9 +189,21 @@
             <th scope="col" class="cell-check"><input type="checkbox" id="select-all" aria-label="Tick every profile on this page"></th>
             <th scope="col">Name</th>
             <th scope="col">Department</th>
-            <th scope="col">Batch</th>
+            <th scope="col">
+              {% set next_batch_sort = 'batch_asc' if sort == 'batch_desc' else 'batch_desc' %}
+              <a href="{{ url_for('admin.dashboard', view=view, q=q or None, filter=source_filter if source_filter != 'all' else None, sort=next_batch_sort) }}" style="color: inherit; text-decoration: none; white-space: nowrap;">
+                Batch
+                {% if sort == 'batch_desc' %}↓{% elif sort == 'batch_asc' %}↑{% else %}↕{% endif %}
+              </a>
+            </th>
             <th scope="col">Job</th>
-            <th scope="col">Completeness</th>
+            <th scope="col">
+              {% set next_comp_sort = 'completeness_asc' if sort == 'completeness_desc' else 'completeness_desc' %}
+              <a href="{{ url_for('admin.dashboard', view=view, q=q or None, filter=source_filter if source_filter != 'all' else None, sort=next_comp_sort) }}" style="color: inherit; text-decoration: none; white-space: nowrap;">
+                Completeness
+                {% if sort == 'completeness_desc' %}↓{% elif sort == 'completeness_asc' %}↑{% else %}↕{% endif %}
+              </a>
+            </th>
             <th scope="col">Source</th>
             <th scope="col"><span class="sr-only">Actions</span></th>
           </tr>
@@ -201,23 +237,23 @@
                 <a class="btn btn-small btn-quiet" href="{{ url_for('admin.edit', alumni_id=a.id, view=view) }}">Edit</a>
                 {% if view == 'pending' %}
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}"><input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="filter" value="{{ source_filter }}">
                     <button class="btn btn-small" type="submit" name="action" value="approve">Approve</button>
                   </form>
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}"><input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="filter" value="{{ source_filter }}">
                     <button class="btn btn-small btn-danger" type="submit" name="action" value="reject"
                             data-confirm="Reject {{ a.name }}? They will not appear in search.">Reject</button>
                   </form>
                 {% elif view == 'approved' %}
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}"><input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="filter" value="{{ source_filter }}">
                     <button class="btn btn-small btn-danger" type="submit" name="action" value="pending"
                             data-confirm="Unpublish {{ a.name }}? They will leave search and go back to Waiting.">Unpublish</button>
                   </form>
                 {% else %}
                   <form method="post" action="{{ url_for('admin.verify', alumni_id=a.id) }}">
-                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}">
+                    {{ csrf() }}<input type="hidden" name="view" value="{{ view }}"><input type="hidden" name="page" value="{{ page }}"><input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="filter" value="{{ source_filter }}">
                     <button class="btn btn-small" type="submit" name="action" value="pending">Move back to Waiting</button>
                   </form>
                 {% endif %}

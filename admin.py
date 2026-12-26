@@ -118,14 +118,42 @@ def _format_job(row):
     return item
 
 
+SORT_OPTIONS = {
+    "name": "a.name COLLATE NOCASE",
+    "newest": "a.id DESC",
+    "completeness_desc": "COALESCE(a.confidence, 0) DESC, a.name COLLATE NOCASE",
+    "completeness_asc": "COALESCE(a.confidence, 0) ASC, a.name COLLATE NOCASE",
+    "batch_desc": "COALESCE(a.batch_year, 0) DESC, a.name COLLATE NOCASE",
+    "batch_asc": "COALESCE(a.batch_year, 9999) ASC, a.name COLLATE NOCASE",
+}
+
+FILTER_OPTIONS = {
+    "all": None,
+    "claimed": "a.user_id IS NOT NULL",
+    "linkedin": "(a.source_url LIKE '%linkedin.com%' OR a.source_url LIKE 'xray:%')",
+    "uploaded": "(a.source_url LIKE 'upload:%' OR a.source_url = 'admin_upload')",
+    "missing_dept": "COALESCE(a.department, '') = ''",
+    "missing_year": "a.batch_year IS NULL",
+}
+
+
 # ---------------------------------------------------------------- dashboard
 @bp.route("/")
 @admin_required
 def dashboard():
     view = _view_from(request.args.get("view"))
     q = request.args.get("q", "").strip()
+    sort = request.args.get("sort", "name")
+    if sort not in SORT_OPTIONS:
+        sort = "name"
+    source_filter = request.args.get("filter", "all")
+    if source_filter not in FILTER_OPTIONS:
+        source_filter = "all"
+    order_by = SORT_OPTIONS[sort]
 
     where, args = "WHERE COALESCE(a.verified, 0) = ?", [VIEWS[view]]
+    if FILTER_OPTIONS[source_filter]:
+        where += f" AND {FILTER_OPTIONS[source_filter]}"
     if q:
         where += " AND (a.name LIKE ? OR a.company LIKE ? OR a.role LIKE ? OR a.department LIKE ?)"
         args += [f"%{q}%"] * 4
@@ -139,25 +167,37 @@ def dashboard():
         rows = conn.execute(
             f"SELECT a.*, u.email AS claimant_email FROM alumni a "
             f"LEFT JOIN users u ON u.id = a.user_id {where} "
-            f"ORDER BY a.name COLLATE NOCASE LIMIT ? OFFSET ?",
+            f"ORDER BY {order_by} LIMIT ? OFFSET ?",
             args + [PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
         stats = _stats(conn)
         raw_jobs = conn.execute("SELECT * FROM scrape_jobs ORDER BY id DESC LIMIT 5").fetchall()
 
     jobs = [_format_job(j) for j in raw_jobs]
     scrape_active = any(j["status"] in ("queued", "running") for j in jobs)
-    qargs = {"view": view, **({"q": q} if q else {})}
-    return render_template("admin.html", rows=rows, view=view, q=q, stats=stats, jobs=jobs,
-                           scrape_active=scrape_active, total=total, page=page, pages=pages,
-                           page_size=PAGE_SIZE, qargs=qargs)
+    qargs = {
+        "view": view,
+        **({"q": q} if q else {}),
+        **({"sort": sort} if sort != "name" else {}),
+        **({"filter": source_filter} if source_filter != "all" else {}),
+    }
+    return render_template("admin.html", rows=rows, view=view, q=q, sort=sort, source_filter=source_filter,
+                           stats=stats, jobs=jobs, scrape_active=scrape_active, total=total, page=page,
+                           pages=pages, page_size=PAGE_SIZE, qargs=qargs)
 
 
 PAGE_SIZE = 50   # profiles per page in the review lists
 
 
 def _back(view):
-    """Back to the review list, on the same page the admin was on."""
-    return redirect(url_for("admin.dashboard", view=view, page=request.form.get("page", type=int)))
+    """Back to the review list, on the same page, sort, and filter the admin was on."""
+    sort = request.form.get("sort", "name")
+    source_filter = request.form.get("filter", "all")
+    extra = {}
+    if sort in SORT_OPTIONS and sort != "name":
+        extra["sort"] = sort
+    if source_filter in FILTER_OPTIONS and source_filter != "all":
+        extra["filter"] = source_filter
+    return redirect(url_for("admin.dashboard", view=view, page=request.form.get("page", type=int), **extra))
 
 
 # ------------------------------------------------- approve / reject (one row)
@@ -323,6 +363,23 @@ def _queue_job(target_url, start_message):
     else:
         _start_worker(db_path, job_id)
     flash(start_message, "success")
+    return redirect(url_for("admin.dashboard"))
+
+
+@bp.route("/jobs/<int:job_id>/cancel", methods=["POST"])
+@admin_required
+def cancel_job(job_id):
+    """Mark a stuck queued/running scrape job as failed so a new job can be started."""
+    with closing(_connect()) as conn, conn:
+        changed = conn.execute(
+            "UPDATE scrape_jobs SET status = 'failed', message = 'Cancelled by admin.', "
+            "finished_at = datetime('now') WHERE id = ? AND status IN ('queued', 'running')",
+            (job_id,),
+        ).rowcount
+    if changed:
+        flash("Job marked as failed. You can start a new scrape or discovery now.", "info")
+    else:
+        flash("That job is no longer running.", "info")
     return redirect(url_for("admin.dashboard"))
 
 
