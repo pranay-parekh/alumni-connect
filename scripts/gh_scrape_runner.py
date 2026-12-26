@@ -12,8 +12,8 @@ import scrape_alumni
 
 
 def post_callback(payload: dict) -> None:
-    base_url = os.environ["APP_BASE_URL"].rstrip("/")
-    token = os.environ["SCRAPER_CALLBACK_TOKEN"]
+    base_url = os.environ["APP_BASE_URL"].strip().rstrip("/")
+    token = os.environ["SCRAPER_CALLBACK_TOKEN"].strip()
     resp = requests.post(
         f"{base_url}/admin/api/scrape-callback",
         headers={"Authorization": f"Bearer {token}"},
