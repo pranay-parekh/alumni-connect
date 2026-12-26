@@ -45,4 +45,5 @@ jobs:
           SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
           GEMINI_MODEL: gemini-helium
           GEMINI_FALLBACK_MODEL: gemini-4-hydrogen
+          XRAY_BATCH: "5"
         run: python scripts/gh_scrape_runner.py
