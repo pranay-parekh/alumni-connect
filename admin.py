@@ -13,6 +13,7 @@ Database: reads app.config["DATABASE"] if set, otherwise alumni.db next to the
 app. Reads use the `alumni` view; the edit page writes to `alumni_profiles`
 (the view cannot change name, department or batch year).
 """
+import hmac
 import os
 import sqlite3
 import threading
@@ -21,7 +22,8 @@ from datetime import date
 from functools import wraps
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+import requests
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -277,6 +279,27 @@ def _start_worker(db_path, job_id):
     threading.Thread(target=work, name=f"scrape-job-{job_id}", daemon=True).start()
 
 
+def _dispatch_github_action(job_id: int, target_url: str) -> None:
+    """Trigger .github/workflows/scrape.yml via GitHub workflow_dispatch."""
+    repo = os.getenv("GITHUB_REPO", "").strip()
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    ref = os.getenv("GITHUB_REF", "main").strip()
+    workflow = os.getenv("GITHUB_WORKFLOW_FILE", "scrape.yml").strip()
+
+    resp = requests.post(
+        f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        json={"ref": ref, "inputs": {"job_id": str(job_id), "target": target_url}},
+        timeout=15,
+    )
+    if resp.status_code not in (200, 201, 204):
+        raise RuntimeError(f"GitHub dispatch failed ({resp.status_code}): {resp.text[:200]}")
+
+
 def _queue_job(target_url, start_message):
     db_path = _db_path()
     with closing(_connect()) as conn:
@@ -288,9 +311,62 @@ def _queue_job(target_url, start_message):
                 return redirect(url_for("admin.dashboard"))
             job_id = conn.execute("INSERT INTO scrape_jobs (url) VALUES (?)", (target_url,)).lastrowid
 
-    _start_worker(db_path, job_id)
+    if os.getenv("GITHUB_REPO") and os.getenv("GITHUB_TOKEN"):
+        try:
+            _dispatch_github_action(job_id, target_url)
+            with closing(sqlite3.connect(db_path, timeout=30)) as conn, conn:
+                conn.execute("UPDATE scrape_jobs SET status = 'running' WHERE id = ?", (job_id,))
+        except Exception as exc:
+            _mark_failed(db_path, job_id, str(exc))
+            flash(f"Could not start remote scrape: {exc}", "error")
+            return redirect(url_for("admin.dashboard"))
+    else:
+        _start_worker(db_path, job_id)
     flash(start_message, "success")
     return redirect(url_for("admin.dashboard"))
+
+
+@bp.route("/api/scrape-callback", methods=["POST"])
+def scrape_callback():
+    """Receive scraped records from GitHub Actions and save them as pending profiles."""
+    expected = os.getenv("SCRAPER_CALLBACK_TOKEN", "")
+    auth = request.headers.get("Authorization", "")
+    supplied = auth[7:].strip() if auth.startswith("Bearer ") else ""
+    if not expected or not hmac.compare_digest(supplied, expected):
+        abort(401)
+
+    data = request.get_json(silent=True) or {}
+    try:
+        job_id = int(data["job_id"])
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "Invalid job_id"}), 400
+
+    status = data.get("status")
+    if status not in ("done", "failed"):
+        return jsonify({"error": "Invalid status"}), 400
+
+    pages = int(data.get("pages") or 0)
+    found = int(data.get("found") or 0)
+    message = str(data.get("message") or "")[:500]
+    saved = 0
+
+    if status == "done":
+        import scrape_alumni
+        raw_records = data.get("alumni") or []
+        source_url = str(data.get("source_url") or "github_actions")
+        cleaned = [p for p in (scrape_alumni.clean_record(r) for r in raw_records) if p]
+        if cleaned:
+            saved = scrape_alumni.save(cleaned, source_url, db_path=_db_path())
+        if not message:
+            message = f"Remote scrape finished: {pages} page(s), found {found}, saved {saved} new."
+
+    with closing(_connect()) as conn, conn:
+        conn.execute(
+            "UPDATE scrape_jobs SET status = ?, pages = ?, found = ?, saved = ?, "
+            "message = ?, finished_at = datetime('now') WHERE id = ?",
+            (status, pages, found, saved, message, job_id),
+        )
+    return jsonify({"ok": True, "saved": saved})
 
 
 @bp.route("/scrape", methods=["POST"])

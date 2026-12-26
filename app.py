@@ -28,7 +28,7 @@ from scrape_alumni import JOBS_SCHEMA
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "alumni.db")
-
+csrf = CSRFProtect()
 
 def db():
     conn = sqlite3.connect(DB_PATH, timeout=30)   # wait for the scraper instead of "database is locked"
@@ -421,7 +421,9 @@ def create_app():
         DATABASE=DB_PATH,
         MAX_CONTENT_LENGTH=5 * 1024 * 1024,   # the JSON/CSV import cannot be bigger than 5 MB
     )
-    CSRFProtect(app)
+    csrf.init_app(app)
+    from admin import scrape_callback
+    csrf.exempt(scrape_callback)
     if os.getenv("BEHIND_PROXY"):   # set on Render/PythonAnywhere so each visitor keeps their own IP
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1)
     app.jinja_env.finalize = lambda value: "" if value is None else value   # empty fields show nothing, not "None"

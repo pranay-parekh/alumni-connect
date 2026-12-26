@@ -158,3 +158,24 @@ From [evaluation/output/results/summary.md](evaluation/output/results/summary.md
 ## Deployment
 
 A `Procfile` is included for Gunicorn (`web: gunicorn app:app`). Set `SECRET_KEY` (and `BEHIND_PROXY=1` behind a reverse proxy) in your hosting environment. Install `gunicorn` alongside `requirements.txt` (it is listed in `requirements-dev.txt`), and attach persistent storage for `alumni.db` if the host filesystem is ephemeral.
+
+### Optional: Offload Scraping to GitHub Actions
+
+When `GITHUB_REPO` and `GITHUB_TOKEN` are set on the web server, clicking **Scrape** (`/admin/scrape`) or **Discover** (`/admin/discover`) dispatches `.github/workflows/scrape.yml` via GitHub's `workflow_dispatch` API instead of running a local background thread. The workflow runs `scripts/gh_scrape_runner.py` (with Playwright/Chromium) and POSTs scraped records back to `/admin/api/scrape-callback`. If either variable is unset, the app falls back to the local worker thread.
+
+**Web host environment variables:**
+
+| Variable | Required | Default | Purpose |
+| --- | --- | --- | --- |
+| `GITHUB_REPO` | Yes (for remote) | — | Target repository in `owner/repo` format |
+| `GITHUB_TOKEN` | Yes (for remote) | — | Fine-grained PAT with **Actions: Read and write** |
+| `GITHUB_REF` | No | `main` | Branch or ref used when dispatching the workflow |
+| `GITHUB_WORKFLOW_FILE` | No | `scrape.yml` | Workflow filename under `.github/workflows/` |
+| `SCRAPER_CALLBACK_TOKEN` | Yes (for remote) | — | Shared Bearer token verifying callback POSTs |
+
+**GitHub Actions repository secrets:**
+
+- `APP_BASE_URL` — Public base URL of the deployed web app (e.g., `https://alumni-connect.onrender.com`)
+- `SCRAPER_CALLBACK_TOKEN` — Must match the web host's `SCRAPER_CALLBACK_TOKEN`
+- `GEMINI_API_KEY` — Enables Gemini extraction in the remote runner
+- `SERPER_API_KEY` — Enables LinkedIn X-Ray discovery in the remote runner
