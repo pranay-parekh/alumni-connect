@@ -12,7 +12,7 @@
 
   <div class="profile-layout">
     <article class="profile-card">
-      {{ spine(alumnus.batch_year) }}
+      {{ spine(alumnus.batch_year, alumnus.role) }}
       <div class="profile-main">
         {% if not verified %}
           <p class="notice">This profile is waiting for admin approval and is not visible in search yet.</p>

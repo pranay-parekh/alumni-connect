@@ -9,7 +9,7 @@
   <div class="page-head">
     <h1>Admin</h1>
     <p>Review the alumni we collected, fix mistakes, and approve the ones that look right so students can find them.</p>
-    <p style="margin-top: 10px;"><a class="btn btn-small btn-quiet" href="{{ url_for('privacy.admin_removals') }}">Removal requests{% if pending_removals %} ({{ pending_removals }}){% endif %}</a></p>
+    <p style="margin-top: 12px;"><a class="btn btn-small btn-quiet" href="{{ url_for('privacy.admin_removals') }}">Removal requests{% if pending_removals %} ({{ pending_removals }}){% endif %}</a></p>
   </div>
 
   {# ---------- numbers ---------- #}
@@ -45,18 +45,13 @@
           <input class="input" type="text" id="discover-company" name="company" placeholder="e.g. Google" maxlength="120"
                  {% if scrape_active %}disabled{% endif %}>
         </div>
+        <input type="hidden" name="mode" value="xray">
         <div class="field" style="margin-bottom: 0;">
-          <label for="discover-mode">Method</label>
-          <select class="select" id="discover-mode" name="mode" {% if scrape_active %}disabled{% endif %}>
-            <option value="xray" selected>LinkedIn X-Ray Snippets (Serper)</option>
-          </select>
-        </div>
-        <div class="field" style="margin-bottom: 0;">
-          <label for="discover-pages">Depth (X-Ray)</label>
+          <label for="discover-pages">Results</label>
           <select class="select" id="discover-pages" name="pages" {% if scrape_active %}disabled{% endif %}>
-            <option value="1">1 batch (~10)</option>
-            <option value="3" selected>3 batches (~30)</option>
-            <option value="5">5 batches (~50)</option>
+            <option value="1">About 10</option>
+            <option value="3" selected>About 30</option>
+            <option value="5">About 50</option>
           </select>
         </div>
         <div>
@@ -110,7 +105,7 @@
                   {% elif j.status == 'failed' %}<span class="pill pill-rejected">Failed</span>
                   {% else %}
                     <span class="pill pill-pending">{{ 'Running' if j.status == 'running' else 'Queued' }}</span>
-                    <form method="post" action="{{ url_for('admin.cancel_job', job_id=j.id) }}" style="display: inline; margin-left: 6px;">
+                    <form method="post" action="{{ url_for('admin.cancel_job', job_id=j.id) }}" style="display: inline; margin-left: 8px;">
                       {{ csrf() }}
                       <button class="btn btn-small btn-danger" type="submit" data-confirm="Mark this job as failed so you can start a new one?">Cancel</button>
                     </form>
@@ -287,6 +282,13 @@
 
 {% block scripts %}
 <script>
+  // Bulk buttons stay off until at least one row is ticked
+  (function () {
+    var btns = document.querySelectorAll("#bulk-form button");
+    function sync() { var none = !document.querySelector('input[name="ids"]:checked'); btns.forEach(function (b) { b.disabled = none; }); }
+    document.addEventListener("change", sync); sync();
+  })();
+
   // "Tick all" in the table header
   (function () {
     var all = document.getElementById("select-all");

@@ -4,13 +4,11 @@
 
 {% block head %}
 <style>
-  .match { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
-  .match-bar { flex: 1; max-width: 140px; height: 8px; border-radius: 99px; background: var(--brand-tint); overflow: hidden; }
-  .match-fill { display: block; height: 100%; background: var(--brand); }
+  .match { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s2); }
   .match-pct { font-weight: 700; color: var(--brand-dark); }
-  .match-reasons { margin: 8px 0 10px; padding-left: 18px; color: var(--muted); font-size: 0.92rem; }
-  .match-reasons li { margin-bottom: 2px; }
-  .rec-form-grid { display: grid; gap: 0 16px; grid-template-columns: 1fr; }
+  .match-reasons { margin: var(--s2) 0 var(--s3); padding-left: var(--s4); color: var(--muted); font-size: var(--t-sm); }
+  .match-reasons li { margin-bottom: var(--s1); }
+  .rec-form-grid { display: grid; gap: 0 var(--s4); grid-template-columns: 1fr; }
   @media (min-width: 720px) { .rec-form-grid { grid-template-columns: 1fr 1fr; } }
 </style>
 {% endblock %}
@@ -57,11 +55,10 @@
         {% set a = r.alumnus %}
         <li>
           <article class="alum">
-            {{ spine(a['batch_year']) }}
-            <div class="alum-body">
+            {{ spine(a['batch_year'], a['role']) }}
+            <div class="alum-body alum-body-stack">
               <p class="match">
                 <span class="match-pct">{{ r.score }}% match</span>
-                <span class="match-bar" aria-hidden="true"><span class="match-fill" style="width: {{ r.score }}%"></span></span>
               </p>
               <h3 class="alum-name"><a href="{{ url_for('search.profile', alumni_id=a['id']) }}">{{ a['name'] }}</a></h3>
               <p class="alum-job">{{ job_line(a) }}</p>

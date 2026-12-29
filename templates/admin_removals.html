@@ -32,7 +32,7 @@
             {% if r.status == 'pending' %}
               <form method="post" action="{{ url_for('privacy.admin_removal_action', rid=r.id) }}">
                 {{ csrf() }}
-                {% if r.alumni_id %}<button class="btn btn-small btn-danger" name="action" value="erase" type="submit">Erase</button>{% endif %}
+                {% if r.alumni_id %}<button class="btn btn-small btn-danger" name="action" value="erase" type="submit" data-confirm="Erase this profile permanently? This cannot be undone.">Erase</button>{% endif %}
                 <button class="btn btn-small btn-quiet" name="action" value="decline" type="submit">Decline</button>
                 <button class="btn btn-small btn-quiet" name="action" value="done" type="submit">Mark handled</button>
               </form>

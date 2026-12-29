@@ -8,15 +8,9 @@
 {% set sel_year = request.args.get('batch_year', '') %}
 {% set filtered = q or sel_dept or sel_year %}
 
-<section class="hero">
-  <div class="container">
-    <h1>Find an alumnus who is already where you want to be.</h1>
-    <p>Every profile here has been checked by an admin. Search by name, company or skill, then send a mentorship request.</p>
-  </div>
-</section>
-
-<div class="container page-end">
-  <div class="search-panel">
+<div class="container container-wide page">
+  <div class="page-head"><h1>Find alumni</h1></div>
+  <div class="panel">
     <form class="search-form" method="get" action="{{ url_for('search.index') }}" role="search">
       <div class="field">
         <label for="q">Name, company or skill</label>
@@ -59,7 +53,7 @@
   </div>
 
   {% if alumni %}
-    <ul class="card-grid">
+    <ul class="card-grid card-grid-dense">
       {% for a in alumni %}
         {{ alumnus_card(a) }}
       {% endfor %}

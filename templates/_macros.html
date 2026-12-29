@@ -29,25 +29,37 @@
   {%- endif -%}
 {%- endmacro %}
 
-{# The yearbook spine #}
-{% macro spine(batch_year) -%}
-  <div class="spine" role="img" aria-label="{% if batch_year %}Batch of {{ batch_year }}{% else %}Batch year unknown{% endif %}">
-    <span class="spine-text" aria-hidden="true">
-      {%- if batch_year %}<span class="spine-label">Batch</span><span class="spine-year">{{ batch_year }}</span>
-      {%- else %}<span class="spine-label">Batch unknown</span>{% endif -%}
-    </span>
+{# One icon set: 24px grid, 1.75 stroke, round ends. Picked from the job title. #}
+{% macro role_icon(role) -%}
+  {%- set r = (role or '')|lower -%}
+  {%- if not r %}{% set d = 'M12 12a4 4 0 100-8 4 4 0 000 8zM5 20a7 7 0 0114 0' %}
+  {%- elif 'security' in r or 'cyber' in r %}{% set d = 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z' %}
+  {%- elif 'data' in r or 'analy' in r %}{% set d = 'M5 20v-6M12 20V4M19 20v-10' %}
+  {%- elif 'design' in r %}{% set d = 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3' %}
+  {%- elif 'engineer' in r or 'develop' in r %}{% set d = 'M8 7l-5 5 5 5M16 7l5 5-5 5' %}
+  {%- else %}{% set d = 'M4 8h16v12H4zM9 8V4h6v4' %}{% endif -%}
+  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ d }}"/></svg>
+{%- endmacro %}
+
+{% macro spine(batch_year, role=None) -%}
+  <div class="spine">
+    {{ role_icon(role) }}
+    {% if batch_year %}<span class="sr-only">Batch of </span><span class="spine-year">{{ batch_year }}</span>
+    {% else %}<span class="spine-none">Batch unknown</span>{% endif %}
   </div>
 {%- endmacro %}
 
 {% macro alumnus_card(a) -%}
   <li>
     <article class="alum">
-      {{ spine(a.batch_year) }}
+      {{ spine(a.batch_year, a.role) }}
       <div class="alum-body">
-        <h3 class="alum-name"><a href="{{ url_for('search.profile', alumni_id=a.id) }}">{{ a.name }}</a></h3>
-        <p class="alum-job">{{ job_line(a) }}</p>
-        {% if a.department %}<p class="alum-dept">{{ a.department }}</p>{% endif %}
-        {{ skill_chips(a.skills, 4) }}
+        <div class="alum-who">
+          <h3 class="alum-name"><a href="{{ url_for('search.profile', alumni_id=a.id) }}">{{ a.name }}</a></h3>
+          <p class="alum-job">{{ job_line(a) }}</p>
+          {% if a.department %}<p class="alum-dept">{{ a.department }}</p>{% endif %}
+        </div>
+        {{ skill_chips(a.skills, 3) }}
       </div>
     </article>
   </li>
