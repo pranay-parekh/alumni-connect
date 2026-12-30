@@ -33,6 +33,25 @@
       </p>
     {% endif %}
 
+    {% if r.status == 'ended' %}
+      <p class="request-sub">This connection was ended. The chat is closed and no new request can be sent.</p>
+    {% endif %}
+
+    {% if r.status == 'accepted' %}
+      <div class="request-actions">
+        <a class="btn btn-small" href="{{ url_for('chat.room', request_id=r.id) }}">Chat{% if r.unread %} ({{ r.unread }} new){% endif %}</a>
+      </div>
+    {% endif %}
+
+    {% if not is_alumnus and r.status == 'pending' %}
+      <div class="request-actions">
+        <form method="post" action="{{ url_for('connections.withdraw', request_id=r.id) }}">
+          {{ csrf() }}
+          <button class="btn btn-small btn-quiet" type="submit" data-confirm="Withdraw this request?">Withdraw</button>
+        </form>
+      </div>
+    {% endif %}
+
     {% if is_alumnus and r.status == 'pending' %}
       <div class="request-actions">
         <form method="post" action="{{ url_for('connections.respond', request_id=r.id) }}">

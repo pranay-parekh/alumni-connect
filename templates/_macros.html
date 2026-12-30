@@ -67,7 +67,7 @@
 
 {# status is 'pending', 'accepted' or 'rejected' #}
 {% macro status_pill(status) -%}
-  {%- set s = status if status in ('pending', 'accepted', 'rejected') else 'pending' -%}
+  {%- set s = status if status in ('pending', 'accepted', 'rejected', 'ended') else 'pending' -%}
   <span class="pill pill-{{ s }}">{{ s|capitalize }}</span>
 {%- endmacro %}
 

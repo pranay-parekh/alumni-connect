@@ -21,6 +21,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from admin import bp as admin_bp
 from bootstrap_db import ensure_db
+from chat import bp as chat_bp
 from decisions_recommend import recommend_hybrid
 from privacy import bp as privacy_bp, ensure_privacy_schema
 from rate_limit import clear_hits, is_limited, record_hit
@@ -56,6 +57,16 @@ def ensure_schema():
         );
         CREATE UNIQUE INDEX IF NOT EXISTS idx_mentorship_unique
             ON mentorship_requests (student_id, alumni_id);
+        CREATE TABLE IF NOT EXISTS messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            request_id INTEGER NOT NULL,
+            sender_id INTEGER NOT NULL,
+            body TEXT NOT NULL,
+            seen INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            FOREIGN KEY (request_id) REFERENCES mentorship_requests (id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_messages_request ON messages (request_id, id);
         CREATE VIEW IF NOT EXISTS alumni AS
             SELECT p.id, COALESCE(p.name, u.name) AS name, p.department, p.batch_year,
                    p.company, p.job_role AS role, p.skills, p.bio, p.verified,
@@ -93,6 +104,8 @@ def ensure_schema():
         END;
         """)
         conn.executescript(JOBS_SCHEMA)   # admin "Scrape a page" history
+        if "seen" not in {r[1] for r in conn.execute("PRAGMA table_info(messages)")}:
+            conn.execute("ALTER TABLE messages ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
         # Student profile columns used by the recommender (added once, safe to re-run)
         have = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
         for col in ("skills", "interests", "branch"):
@@ -343,19 +356,21 @@ def my_requests():
     base = ("SELECT r.id, r.status, r.message, r.created_at, r.alumni_id, "
             "a.name AS alumni_name, a.role AS alumni_role, a.company AS alumni_company, "
             "u.name AS student_name, "
+            "(SELECT COUNT(*) FROM messages m WHERE m.request_id = r.id AND m.seen = 0 "
+            "AND m.sender_id != ?) AS unread, "
             "CASE WHEN r.status = 'accepted' THEN au.email ELSE NULL END AS alumni_email "
             "FROM mentorship_requests r JOIN alumni a ON a.id = r.alumni_id "
             "JOIN users u ON u.id = r.student_id "
             "LEFT JOIN users au ON au.id = a.user_id ")
     with closing(db()) as conn:
         if current_user.role == "student":
-            rows = conn.execute(base + "WHERE r.student_id = ? ORDER BY r.id DESC", (int(current_user.id),)).fetchall()
+            rows = conn.execute(base + "WHERE r.student_id = ? ORDER BY r.id DESC", (int(current_user.id), int(current_user.id))).fetchall()
         else:
             pid = my_profile_id(int(current_user.id), approved_only=True)
             if pid is None:
                 flash("You need an approved profile before you can see requests.", "info")
                 return redirect(url_for("auth.claim_profile"))
-            rows = conn.execute(base + "WHERE r.alumni_id = ? ORDER BY r.id DESC", (pid,)).fetchall()
+            rows = conn.execute(base + "WHERE r.alumni_id = ? ORDER BY r.id DESC", (int(current_user.id), pid)).fetchall()
     return render_template("requests.html", requests=rows)
 
 
@@ -372,6 +387,16 @@ def respond(request_id):
             status = "accepted" if action == "accept" else "rejected"
             conn.execute("UPDATE mentorship_requests SET status = ? WHERE id = ?", (status, request_id))
             flash(f"Request {status}.", "success")
+    return redirect(url_for("connections.my_requests"))
+
+
+@connections.route("/requests/<int:request_id>/withdraw", methods=["POST"])
+@login_required
+def withdraw(request_id):
+    with closing(db()) as conn, conn:
+        done = conn.execute("DELETE FROM mentorship_requests WHERE id = ? AND student_id = ? AND status = 'pending'",
+                            (request_id, int(current_user.id))).rowcount
+    flash("Request withdrawn." if done else "That request can't be withdrawn.", "success" if done else "error")
     return redirect(url_for("connections.my_requests"))
 
 
@@ -441,7 +466,7 @@ def create_app():
             row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return User(row) if row else None
 
-    for bp in (auth, search, connections, recommend_bp, admin_bp, privacy_bp):
+    for bp in (auth, search, connections, recommend_bp, admin_bp, privacy_bp, chat_bp):
         app.register_blueprint(bp)
     return app
 

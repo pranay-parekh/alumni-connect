@@ -99,6 +99,12 @@ def _connect():
     return conn
 
 
+def delete_messages(conn, column, value):
+    """Delete the chats of every request matching column = value (column is always a fixed name from this file)."""
+    conn.execute(f"DELETE FROM messages WHERE request_id IN (SELECT id FROM mentorship_requests WHERE {column} = ?)",
+                 (value,))
+
+
 def erase_profile(conn, pid):
     """Wipe a profile's personal data, block the name from being scraped again, and close its requests.
     The (empty) row stays so old mentorship requests keep a valid link. Call inside `with conn:`."""
@@ -112,6 +118,7 @@ def erase_profile(conn, pid):
         "UPDATE alumni_profiles SET name = '[removed]', company = NULL, job_role = NULL, department = NULL, "
         "batch_year = NULL, skills = NULL, bio = NULL, source_url = NULL, raw_designation = NULL, "
         "user_id = NULL, verified = -1, profile_hidden = 1 WHERE id = ?", (pid,))
+    delete_messages(conn, "alumni_id", pid)
     conn.execute("UPDATE mentorship_requests SET status = 'rejected' WHERE alumni_id = ? AND status = 'pending'",
                  (pid,))
     return True
@@ -183,7 +190,10 @@ def export_my_data():
         got = [] if prof is None else conn.execute(
             "SELECT r.message, r.status, r.created_at, u.name AS student FROM mentorship_requests r "
             "JOIN users u ON u.id = r.student_id WHERE r.alumni_id = ? ORDER BY r.id", (prof["id"],)).fetchall()
-    data = {"account": dict(user) if user else None,
+        chats = conn.execute("SELECT request_id, body, created_at FROM messages WHERE sender_id = ? ORDER BY id",
+                             (uid,)).fetchall()
+    data = {"messages_sent": [dict(r) for r in chats],
+            "account": dict(user) if user else None,
             "alumni_profile": dict(prof) if prof else None,
             "requests_sent": [dict(r) for r in sent],
             "requests_received": [dict(r) for r in got]}
@@ -217,8 +227,10 @@ def delete_account():
                     conn.execute("UPDATE alumni_profiles SET user_id = NULL WHERE id = ?", (prof["id"],))
                 else:
                     # Unapproved self-created profile: remove it without adding the name to the scraper block-list
+                    delete_messages(conn, "alumni_id", prof["id"])
                     conn.execute("DELETE FROM mentorship_requests WHERE alumni_id = ?", (prof["id"],))
                     conn.execute("DELETE FROM alumni_profiles WHERE id = ?", (prof["id"],))
+            delete_messages(conn, "student_id", uid)
             conn.execute("DELETE FROM mentorship_requests WHERE student_id = ?", (uid,))
             conn.execute("DELETE FROM users WHERE id = ?", (uid,))
     logout_user()

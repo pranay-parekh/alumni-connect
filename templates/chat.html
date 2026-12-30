@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf %}
+{% block title %}Chat with {{ other }} - Alumni Connect{% endblock %}
+
+{% block head %}
+<style>
+  .chat-log { height: 55vh; overflow-y: auto; display: flex; flex-direction: column; gap: .5rem;
+              padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+  .bubble { max-width: 75%; align-self: flex-start; padding: .5rem .75rem; border-radius: var(--radius);
+            background: var(--paper); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .bubble.mine { align-self: flex-end; background: var(--brand-tint); }
+  .bubble small { display: block; color: var(--muted); }
+  .chat-form { display: flex; gap: .5rem; margin-top: .75rem; }
+  .chat-form .input { flex: 1; min-width: 0; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container container-narrow page">
+  <div class="page-head">
+    <h1>Chat with {{ other }}</h1>
+    <p><a href="{{ url_for('connections.my_requests') }}">Back to requests</a></p>
+  </div>
+  <div class="chat-log" id="log" role="log" data-url="{{ url_for('chat.messages', request_id=request_id) }}"></div>
+  <form class="chat-form" id="chat-form" method="post" action="{{ url_for('chat.messages', request_id=request_id) }}">
+    {{ csrf() }}
+    <input class="input" name="body" maxlength="500" required autocomplete="off" aria-label="Message" placeholder="Write a message">
+    <button class="btn" type="submit">Send</button>
+  </form>
+  <p class="muted" id="chat-status" role="status"></p>
+  {% if is_student %}
+    {% set effect = "You won't see their email here any more, and you can't send them another request." %}
+  {% else %}
+    {% set effect = "They won't see your email here any more, and they can't send you another request." %}
+  {% endif %}
+  <p class="muted">Ending the connection is permanent. It closes this chat for both of you. {{ effect }}</p>
+  <form method="post" action="{{ url_for('chat.end', request_id=request_id) }}">
+    {{ csrf() }}
+    <button class="btn btn-small btn-danger" type="submit" data-confirm="End your connection with {{ other }}? This can't be undone. {{ effect }}">End connection</button>
+  </form>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  var log = document.getElementById("log"), form = document.getElementById("chat-form");
+  var status = document.getElementById("chat-status"), last = 0, busy = null;
+
+  function add(m) {
+    var div = document.createElement("div"), time = document.createElement("small");
+    div.className = "bubble" + (m.mine ? " mine" : "");
+    div.textContent = m.body;   // textContent: typed HTML is shown as text, never run
+    time.textContent = new Date(m.at.replace(" ", "T") + "Z").toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+    div.appendChild(time);
+    log.appendChild(div);
+    last = m.id;
+  }
+
+  function load() {
+    if (busy) return busy;   // never run two fetches at once (would show duplicates)
+    busy = fetch(log.dataset.url + "?after=" + last)
+      .then(function (r) {
+        if (r.status === 403) throw new Error("This connection has ended.");
+        if (!r.ok) throw new Error("Can't load messages. Reload the page.");
+        return r.json();
+      })
+      .then(function (data) {
+        data.messages.forEach(add);
+        if (data.messages.length) log.scrollTop = log.scrollHeight;
+        status.textContent = "";
+      })
+      .catch(function (e) { status.textContent = e.message; })
+      .finally(function () { busy = null; });
+    return busy;
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var button = form.querySelector("button"), sent = false;
+    fetch(form.action, {method: "POST", body: new FormData(form)})
+      .then(function (r) {
+        if (r.status === 429) throw new Error("Too many messages. Wait a minute.");
+        if (r.status !== 201) throw new Error("Message not sent. Reload the page and try again.");
+        sent = true;
+        form.elements.body.value = "";
+        return load();
+      })
+      .catch(function (e) { if (!sent) status.textContent = e.message; })
+      .finally(function () { button.disabled = false; });
+  });
+
+  load();
+  setInterval(function () { if (!document.hidden) load(); }, 5000);
+})();
+</script>
+{% endblock %}

@@ -76,6 +76,8 @@
           <p>Sent. {{ alumnus.name.split(' ')[0] }} will accept or reject it from their account.</p>
         {% elif existing_request.status == 'accepted' %}
           <p>{{ alumnus.name.split(' ')[0] }} accepted your request.</p>
+        {% elif existing_request.status == 'ended' %}
+          <p>This connection was ended, so you can't send another request.</p>
         {% else %}
           <p>{{ alumnus.name.split(' ')[0] }} couldn't take this one on.</p>
         {% endif %}

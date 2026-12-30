@@ -403,6 +403,7 @@ a:hover { color: var(--brand-dark); }
 .pill-pending { background: var(--warn-tint); color: var(--warn); }
 .pill-accepted { background: var(--ok-tint); color: var(--ok); }
 .pill-rejected { background: var(--bad-tint); color: var(--bad); }
+.pill-ended { background: var(--brand-tint); color: var(--muted); }
 
 /* ---------- Requests page ---------- */
 .request-list { display: grid; gap: var(--s3); margin: 0 0 var(--s6); padding: 0; list-style: none; }
